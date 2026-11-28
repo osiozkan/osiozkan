@@ -2,6 +2,7 @@
 //!
 //! Harici `ffmpeg`/`ffprobe` gerekir (PATH'te ya da `OSISUB_FFMPEG`/`OSISUB_FFPROBE`). Bu sayede her
 //! codec/kapsayıcı (MKV, MP4, ...) desteklenir ve altyazı önizlemesi gerçek libass çıktısıdır.
+pub mod native_audio;
 pub mod audio;
 pub mod mt;
 pub mod ocr;
@@ -101,6 +102,11 @@ fn parse_rate(s: &str) -> f64 {
 }
 
 pub fn probe(path: &Path) -> Result<MediaInfo, String> {
+    // ffmpeg/ffprobe yoksa: saf Rust ile yalnız ses bilgisi (dalga formu için)
+    if !ffmpeg_available() {
+        let ms = native_audio::duration_ms(path).map_err(|e| format!("ffmpeg bulunamadı; ses de okunamadı: {e}"))?;
+        return Ok(MediaInfo { duration_ms: ms, has_audio: true, ..Default::default() });
+    }
     let out = Command::new(ffprobe_bin())
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
@@ -159,6 +165,14 @@ pub fn load_waveform(path: &Path) -> Result<Waveform, String> {
 
 /// Sesi mono 16 bit olarak `rate` Hz'de okur.
 pub fn load_audio(path: &Path, rate: u32) -> Result<Waveform, String> {
+    // ffmpeg yoksa saf Rust çözücüyle (dalga formu, konuşma algılama, zamanlama yine çalışır)
+    if !ffmpeg_available() {
+        return native_audio::decode_mono(path, rate).map(|samples| Waveform { sample_rate: rate, samples });
+    }
+    load_audio_ffmpeg(path, rate)
+}
+
+pub(crate) fn load_audio_ffmpeg(path: &Path, rate: u32) -> Result<Waveform, String> {
     let mut child = Command::new(ffmpeg_bin())
         .args(["-v", "error", "-i"])
         .arg(path)
