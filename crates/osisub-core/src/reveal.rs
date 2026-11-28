@@ -54,9 +54,13 @@ pub fn apply_alpha(text: &str, unit: Unit, span_ms: i64, fade_ms: i64, target: [
     let step = span_ms.max(0) as f64 / n as f64;
     let mut out = String::with_capacity(text.len() + n * 40);
     let mut k = 0;
+    // satır içi \alpha / \1a / \3a / \4a geçersiz kılmaları izlenir: birim, o andaki saydamlığa belirir
+    // (eskiden hep stilin saydamlığına beliriyordu; yarı saydam kenarlı tabela opaklaşırdı)
+    let mut cur = target;
     for (pi, p) in parts.iter().enumerate() {
         match p {
             Part::Block(b) => {
+                update_alpha(b, &mut cur, target);
                 out.push('{');
                 out.push_str(b);
                 out.push('}');
@@ -68,6 +72,7 @@ pub fn apply_alpha(text: &str, unit: Unit, span_ms: i64, fade_ms: i64, target: [
                     out.push_str(&t[last..bi]);
                     let a = (k as f64 * step).round() as i64;
                     let b = a + fade_ms.max(1);
+                    let target = cur;
                     if target == [0, 0, 0] {
                         out.push_str(&format!("{{\\alpha&HFF&\\t({a},{b},\\alpha&H00&)}}"));
                     } else {
@@ -83,8 +88,47 @@ pub fn apply_alpha(text: &str, unit: Unit, span_ms: i64, fade_ms: i64, target: [
     out
 }
 
+/// Etiket bloğundaki saydamlık etiketleri (`\t(...)` içi hariç); `\r` stile döndürür.
+fn update_alpha(block: &str, cur: &mut [u8; 3], style: [u8; 3]) {
+    let mut depth = 0i32;
+    let mut top = String::new();
+    for c in block.chars() {
+        match c {
+            '(' => { depth += 1; if depth == 1 { top.push(c); } }
+            ')' => { if depth == 1 { top.push(c); } depth -= 1; }
+            _ if depth == 0 => top.push(c),
+            _ => {}
+        }
+    }
+    let hex = |v: &str| -> Option<u8> {
+        let h: String = v.trim().trim_start_matches('&').trim_start_matches(['H', 'h']).chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+        u32::from_str_radix(&h, 16).ok().map(|x| (x & 0xFF) as u8)
+    };
+    for t in top.split('\\').skip(1) {
+        if let Some(v) = t.strip_prefix("alpha") {
+            if let Some(a) = hex(v) { *cur = [a, a, a]; }
+        } else if let Some(v) = t.strip_prefix("1a") {
+            if let Some(a) = hex(v) { cur[0] = a; }
+        } else if let Some(v) = t.strip_prefix("3a") {
+            if let Some(a) = hex(v) { cur[1] = a; }
+        } else if let Some(v) = t.strip_prefix("4a") {
+            if let Some(a) = hex(v) { cur[2] = a; }
+        } else if t.starts_with('r') && !t.starts_with("rnd") {
+            *cur = style;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inline_alpha_is_kept() {
+        let t = super::apply_alpha("{\\3a&H80&\\t(0,100,\\1a&HFF&)}ab", super::Unit::Word, 100, 0, [0, 0, 0]);
+        assert_eq!(t, "{\\3a&H80&\\t(0,100,\\1a&HFF&)}{\\alpha&HFF&\\t(0,1,\\1a&H00&\\3a&H80&\\4a&H00&)}ab");
+        let t = super::apply_alpha("{\\alpha&H40&}a {\\r}b", super::Unit::Word, 100, 0, [0, 0, 0]);
+        assert!(t.contains("\\1a&H40&\\3a&H40&\\4a&H40&") && t.ends_with("{\\alpha&HFF&\\t(50,51,\\alpha&H00&)}b"), "{t}");
+    }
+
     use super::*;
 
     #[test]
