@@ -136,12 +136,25 @@ pub fn to_string(segs: &[Seg]) -> String {
     s
 }
 
-/// Metnin başındaki bloktan etiketi okur (satır başı etiketleri).
+/// libass/VSFilter'da satırda yalnız İLK geçişi etkili olan etiketler (sonrakiler yok sayılır;
+/// libass ile doğrulandı: `{\pos(100,100)\pos(400,300)}` 100,100'de çizilir).
+pub fn first_wins(name: &str) -> bool {
+    matches!(name, "pos" | "move" | "an" | "a" | "fad" | "fade" | "org")
+}
+
+/// Metnin başındaki bloktan etiketi okur (satır başı etiketleri). İlk-geçerli etiketlerde ilk,
+/// diğerlerinde son geçiş (libass'in uyguladığı değer).
 pub fn get_initial(text: &str, name: &str) -> Option<Tag> {
     match parse(text).into_iter().next() {
+        Some(Seg::Block(tags)) if first_wins(name) => tags.into_iter().find(|t| t.name == name),
         Some(Seg::Block(tags)) => tags.into_iter().rev().find(|t| t.name == name),
         _ => None,
     }
+}
+
+/// Yeni etiketin bloktaki yeri: ilk `\t`'den önce (sonraya eklenen sabit değer animasyonu iptal eder).
+fn insert_pos(tags: &[Tag]) -> usize {
+    tags.iter().position(|t| t.name == "t").unwrap_or(tags.len())
 }
 
 /// Başlangıç bloğunda etiketi ayarlar (varsa değiştirir, yoksa blok sonuna ekler; blok yoksa oluşturur).
@@ -149,12 +162,24 @@ pub fn set_initial(text: &str, name: &str, arg: &str) -> String {
     let mut segs = parse(text);
     match segs.first_mut() {
         Some(Seg::Block(tags)) => {
-            if let Some(t) = tags.iter_mut().rev().find(|t| t.name == name) {
+            let found = if first_wins(name) { tags.iter_mut().find(|t| t.name == name) } else { tags.iter_mut().rev().find(|t| t.name == name) };
+            if let Some(t) = found {
                 t.arg = arg.to_string();
             } else {
-                tags.push(Tag::new(name, arg));
+                let at = if name == "t" { tags.len() } else { insert_pos(tags) };
+                tags.insert(at, Tag::new(name, arg));
             }
         }
+        _ => segs.insert(0, Seg::Block(vec![Tag::new(name, arg)])),
+    }
+    to_string(&segs)
+}
+
+/// Başlangıç bloğunun SONUNA etiket ekler (aynı adlıları değiştirmez; ör. ikinci bir `\t`).
+pub fn push_initial(text: &str, name: &str, arg: &str) -> String {
+    let mut segs = parse(text);
+    match segs.first_mut() {
+        Some(Seg::Block(tags)) => tags.push(Tag::new(name, arg)),
         _ => segs.insert(0, Seg::Block(vec![Tag::new(name, arg)])),
     }
     to_string(&segs)
@@ -200,11 +225,20 @@ pub fn clean(text: &str) -> String {
         }
     }
     let mut out: Vec<Seg> = Vec::new();
+    // ilk-geçerli etiketler (\pos, \an, \fad…): satırda ilk geçiş kalır, sonrakiler etkisizdir
+    let mut seen_first: Vec<String> = Vec::new();
     for g in merged {
         match g {
             Seg::Block(tags) => {
                 let mut kept: Vec<Tag> = Vec::new();
                 for t in tags {
+                    if first_wins(&t.name) {
+                        if !seen_first.contains(&t.name) {
+                            seen_first.push(t.name.clone());
+                            kept.push(t);
+                        }
+                        continue;
+                    }
                     let multi = matches!(t.name.as_str(), "t" | "k" | "kf" | "ko" | "K" | "kt" | "r" | "" | "clip" | "iclip");
                     if !multi {
                         kept.retain(|x| x.name != t.name);
@@ -431,7 +465,15 @@ mod tests {
     #[test]
     fn cleaning() {
         assert_eq!(clean("{\\i1}{\\b1}a{}{\\i0}{\\i1}b"), "{\\i1\\b1}a{\\i0\\i1}b".replace("\\i0\\i1", "\\i1"));
-        assert_eq!(clean("{\\an8\\an2}x"), "{\\an2}x");
+        // libass: \an, \pos, \fad ilk geçişi geçerli (render ile doğrulandı)
+        assert_eq!(clean("{\\an8\\an2}x"), "{\\an8}x");
+        assert_eq!(clean("{\\pos(1,2)}{\\pos(3,4)}x"), "{\\pos(1,2)}x");
+        assert_eq!(clean("{\\fad(1000,0)\\fad(0,0)}x"), "{\\fad(1000,0)}x");
+        let two = "{\\pos(10,10)\\pos(100,100)}x";
+        assert_eq!(get_initial(two, "pos").unwrap().args(), vec!["10", "10"]);
+        assert_eq!(set_initial(two, "pos", "(5,5)"), "{\\pos(5,5)\\pos(100,100)}x");
+        // yeni etiket \t'den önce (sonra eklenirse animasyonu iptal ederdi)
+        assert_eq!(set_initial("{\\t(0,1000,\\fscx300)}X", "fscx", "120"), "{\\fscx120\\t(0,1000,\\fscx300)}X");
         assert_eq!(clean("{\\k10}a{\\k10}b"), "{\\k10}a{\\k10}b");
     }
 

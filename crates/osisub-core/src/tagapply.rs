@@ -31,9 +31,11 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 fn set_in_block(tags: &mut Vec<Tag>, t: &Tag) {
-    // eşanlamlısı dahil hepsini kaldırıp sona ekle (son etiket geçerlidir)
+    // eşanlamlısı dahil hepsini kaldırıp ekle; ilk \t'den ÖNCE (sonraya konan sabit değer animasyonu
+    // iptal eder — libass ile doğrulandı), \t'nin kendisi sona
     tags.retain(|x| !same(&x.name, &t.name));
-    tags.push(t.clone());
+    let at = if t.name == "t" { tags.len() } else { tags.iter().position(|x| x.name == "t").unwrap_or(tags.len()) };
+    tags.insert(at, t.clone());
 }
 
 /// Bir satır metnine etiketleri uygular. `tags`: `\bord2\c&H0000FF&` gibi (süslü parantezli ya da değil).

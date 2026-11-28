@@ -177,11 +177,29 @@ fn shift_timed_tags(text: &str, off: i64, dur: i64) -> String {
                     let nums: Vec<Option<f64>> = a[..a.len().saturating_sub(1)].iter().map(|x| x.trim().parse().ok()).collect();
                     let last = a.last().cloned().unwrap_or_default();
                     match nums.as_slice() {
+                        // \t(0,0,…) libass'te tüm satır süresidir
+                        [Some(t1), Some(t2)] if *t1 == 0.0 && *t2 == 0.0 => t.arg = format!("({},{},{})", -off, dur - off, last),
+                        [Some(t1), Some(t2), Some(acc)] if *t1 == 0.0 && *t2 == 0.0 => t.arg = format!("({},{},{},{})", -off, dur - off, r2(*acc), last),
                         [Some(t1), Some(t2)] => t.arg = format!("({},{},{})", *t1 as i64 - off, *t2 as i64 - off, last),
                         [Some(t1), Some(t2), Some(acc)] => t.arg = format!("({},{},{},{})", *t1 as i64 - off, *t2 as i64 - off, r2(*acc), last),
                         // zamansız \t tüm satır boyunca: kaydırılmış açık aralık
                         [] => t.arg = format!("({},{},{})", -off, dur - off, last),
                         [Some(acc)] => t.arg = format!("({},{},{},{})", -off, dur - off, r2(*acc), last),
+                        _ => {}
+                    }
+                }
+                "fade" => {
+                    let a: Vec<f64> = t.args().iter().filter_map(|x| x.trim().parse().ok()).collect();
+                    if a.len() == 7 {
+                        t.arg = format!("({},{},{},{},{},{},{})", a[0] as i64, a[1] as i64, a[2] as i64, a[3] as i64 - off, a[4] as i64 - off, a[5] as i64 - off, a[6] as i64 - off);
+                    }
+                }
+                "move" => {
+                    let a: Vec<String> = t.args().iter().map(|x| x.trim().to_string()).collect();
+                    let tm: Vec<Option<i64>> = a.iter().skip(4).map(|x| x.parse::<f64>().ok().map(|v| v as i64)).collect();
+                    match (a.len(), tm.as_slice()) {
+                        (6, [Some(t1), Some(t2)]) if !(*t1 == 0 && *t2 == 0) => t.arg = format!("({},{},{},{},{},{})", a[0], a[1], a[2], a[3], t1 - off, t2 - off),
+                        (4, _) | (6, _) => t.arg = format!("({},{},{},{},{},{})", a[0], a[1], a[2], a[3], -off, dur - off),
                         _ => {}
                     }
                 }
@@ -271,7 +289,8 @@ pub fn apply(script: &Script, lines: &[Dialogue], data: &MotionData, fr: &Framer
         let blur0 = overrides::get_initial(&d.text, "blur").and_then(|t| t.number());
         let dur = d.duration();
         // \move'lu satırlar kare kare \pos'a çevrilir (hareket iz tarafından verilir)
-        let text0 = if overrides::get_initial(&d.text, "move").is_some() { overrides::remove_initial(&d.text, "move") } else { d.text.clone() };
+        // (konum izlenmiyorsa \move kalır; zamanları kare satırına göre kaydırılır)
+        let text0 = if opts.position && overrides::get_initial(&d.text, "move").is_some() { overrides::remove_initial(&d.text, "move") } else { d.text.clone() };
         let frame_text = |f: i64| -> String {
             let t = &data.frames[(f - opts.start_frame) as usize];
             let ratio_x = t.sx / base.sx.max(1e-9);
@@ -512,7 +531,8 @@ fn linear_line(d: &Dialogue, a: &str, b: &str, t0: i64, t1: i64) -> Dialogue {
         }
     }
     if !anim.is_empty() {
-        text = overrides::set_initial(&text, "t", &format!("({t0},{t1},{anim})"));
+        // kullanıcının \t'si korunur: yeni \t bloğun SONUNA eklenir
+        text = overrides::push_initial(&text, "t", &format!("({t0},{t1},{anim})"));
     }
     let mut nd = d.clone();
     nd.text = text;
@@ -660,5 +680,26 @@ mod tests {
         assert!(out[0].text.contains(&format!("\\t({t0},{t1},\\fscx200\\fscy200\\bord4\\clip(")), "{}", out[0].text);
         assert!(!out[0].text.contains("\\pos"), "{}", out[0].text);
         assert_eq!((out[0].start_time, out[0].end_time), (d.start_time, d.end_time));
+    }
+
+    #[test]
+    fn keeps_user_transforms_and_move() {
+        let s = script();
+        let fr = Framerate::cfr(24.0);
+        let m = parse_ae(AE).unwrap();
+        // doğrusal kip kullanıcının \t'sini silmez; ölçek etiketleri \t'lerden önce
+        let d = Dialogue { start_time: fr.time_at_start(10), end_time: fr.time_at_end(12), style: "Sign".into(), text: "{\\pos(165,150)\\t(0,500,\\alpha&HFF&)}Tabela".into(), ..Default::default() };
+        let out = apply(&s, &[d.clone()], &m, &fr, &MotionOptions { start_frame: 10, linear: true, rotation: false, ..Default::default() }).unwrap();
+        let t = &out[0].text;
+        assert!(t.contains("\\t(0,500,\\alpha&HFF&)"), "{t}");
+        assert!(t.find("\\fscx100").unwrap() < t.find("\\t(").unwrap(), "{t}");
+        // konum izlenmiyorsa \move silinmez; kare satırlarında zamanları kayar
+        let d2 = Dialogue { text: "{\\move(165,150,300,300)\\fade(255,0,255,0,100,100,200)\\t(0,0,\\blur3)}Tabela".into(), ..d.clone() };
+        let out = apply(&s, &[d2.clone()], &m, &fr, &MotionOptions { start_frame: 10, position: false, ..Default::default() }).unwrap();
+        let off = out[1].start_time - d2.start_time;
+        let dur = d2.duration();
+        assert!(out[1].text.contains(&format!("\\move(165,150,300,300,{},{})", -off, dur - off)), "{}", out[1].text);
+        assert!(out[1].text.contains(&format!("\\fade(255,0,255,{},{},{},{})", -off, 100 - off, 100 - off, 200 - off)), "{}", out[1].text);
+        assert!(out[1].text.contains(&format!("\\t({},{},\\blur3)", -off, dur - off)), "{}", out[1].text);
     }
 }
