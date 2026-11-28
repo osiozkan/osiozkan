@@ -673,7 +673,16 @@ fn compile(pat: &str, icase: bool) -> Result<Regex> {
     // boost Perl sözdiziminin varsayılanları: `.` satır sonunu da eşler, ^/$ satır başı/sonunda da eşleşir
     let p = format!("(?sm){}", boost_pattern(pat));
     let p = if icase { format!("(?i){p}") } else { p };
-    RegexBuilder::new(&p).build().map_err(|e| mlua::Error::runtime(format!("re: geçersiz ifade: {}", e)))
+    let prefix = p.len() - boost_pattern(pat).len();
+    RegexBuilder::new(&p).build().map_err(|e| {
+        // iletideki konum eklenen (?sm)/(?i) önekini saymasın
+        let msg = e.to_string();
+        let msg = match msg.split_once("position ").and_then(|(a, b)| { let n: String = b.chars().take_while(|c| c.is_ascii_digit()).collect(); Some((a, n.parse::<usize>().ok()?, b[n.len()..].to_string())) }) {
+            Some((a, n, rest)) => format!("{a}position {}{rest}", n.saturating_sub(prefix)),
+            None => msg,
+        };
+        mlua::Error::runtime(format!("re: geçersiz ifade: {}", msg))
+    })
 }
 
 fn match_table(lua: &Lua, s: &str, start: usize, end: usize) -> Result<Table> {
