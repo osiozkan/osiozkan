@@ -127,6 +127,22 @@ fn require_finds_include_dir_modules() {
 }
 
 #[test]
+fn moon_script_requires_moon_module_with_blocks() {
+    // 2026-11-28: LuLPeg önbelleği yüzünden aynı durumdaki ikinci MoonScript derlemesi bozuluyordu
+    let dir = std::env::temp_dir().join(format!("osisub-moon2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mm.moon"), "f = (a = 1) ->\n  a += 1\n  a\nclass Sayac\n  new: => @n = 0\n  artir: =>\n    for i = 1, 3\n      @n += i\n    @n\n{ :f, :Sayac }\n").unwrap();
+    let scr = dir.join("s.moon");
+    std::fs::write(&scr, "export script_name = 's'\nmm = require 'mm'\nkk = require 'karaskel'\naegisub.register_macro 's', 's', ->\n  if true\n    aegisub.log '%d %d', mm.f(4), mm.Sayac!\\artir!\n").unwrap();
+    let mut e = Engine::new(Box::new(HeadlessHost { quiet: true, ..Default::default() })).unwrap();
+    e.add_include_dir(&dir);
+    e.load_script(&scr).unwrap();
+    e.run_macro(0, &[], 0).unwrap();
+    assert_eq!(e.take_log(), "5 6");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn moonscript_errors_point_to_moon_lines() {
     let mut e = Engine::new(Box::new(HeadlessHost { quiet: true, ..Default::default() })).unwrap();
     e.set_script(Script::parse(ASS));

@@ -105,6 +105,19 @@ package.preload["aegisub.unicode"] = function() return aegisub.__unicode end
 package.preload["aegisub.clipboard"] = function() return aegisub.__clipboard end
 package.preload["lfs"] = global_module("lfs", function() return aegisub.__lfs end)
 package.preload["clipboard"] = global_module("clipboard", function() return aegisub.__clipboard end)
+-- require ile yüklenen include dosyaları (karaskel.lua → include("utils.lua")) için genel include;
+-- betiklerin kendi include'u ortamlarında ayrıca tanımlıdır.
+function include(name)
+  local src, chunk = N.find_include(name, "")
+  local f, err = loadstring(src, "@" .. chunk)
+  if not f then error(err, 0) end
+  return f()
+end
+-- aegisub.argcheck (Aegisub include/aegisub/argcheck.moon): check'tür tanımı' (işlev) → işlev.
+-- Tür denetimi yapılmaz (yalnız hata iletisi kalitesini etkiler), işlev olduğu gibi döner.
+package.preload["aegisub.argcheck"] = function()
+  return function(spec) return function(f) return f end end
+end
 package.preload["utf8"] = function()
   local src, chunk = N.find_include("utf8.lua", "")
   local f = assert(loadstring(src, "@" .. chunk))
@@ -116,6 +129,10 @@ end
 local moon_maps = {}
 function __osisub_moon_to_lua(src, chunk)
   local moon = require("moonscript.base")
+  -- LuLPeg desen önbelleği derlenmiş eşleyicileri dilbilgileri arasında paylaşır: aynı durumda ikinci
+  -- MoonScript derlemesi öncekinin kurallarını/girinti yığınını kullanıp bozuluyordu (C LPeg'de yok)
+  local ok, lpeg = pcall(require, "lpeg")
+  if ok and type(lpeg) == "table" and lpeg.resetptcache then lpeg.resetptcache() end
   local code, ltable = moon.to_lua(src)
   if not code then error(chunk .. ": " .. tostring(ltable), 0) end
   moon_maps[chunk] = { lines = ltable, src = src }
@@ -152,6 +169,16 @@ local function searcher(name)
       local f, err = loadstring(fb, "@osisub/" .. name)
       if not f then error(err, 0) end
       return f
+    end
+    -- Aegisub'da automation/include package.path'tedir: require "karaskel", "utils", "cleantags"…
+    local inc = ({ karaskel = 1, utils = 1, cleantags = 1, unicode = 1, utf8 = 1, ["karaskel-auto4"] = 1, ["utils-auto4"] = 1 })[name]
+    if inc then
+      local ok, src2, chunk = pcall(N.find_include, name .. ".lua", "")
+      if ok and src2 then
+        local f, err = loadstring(src2, "@" .. chunk)
+        if not f then error(err, 0) end
+        return f
+      end
     end
     return "\n\tosisub include klasörlerinde yok: " .. name
   end
