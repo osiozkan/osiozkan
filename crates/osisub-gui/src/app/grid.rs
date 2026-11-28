@@ -76,6 +76,14 @@ impl App {
                     if ui.button(tr("Sesten altyazı (Whisper)…")).clicked() { self.whisper = Some(super::windows::WhisperWin::default()); }
                     if ui.button(tr("PGS / VobSub OCR…")).clicked() { self.ocr = Some(super::windows::OcrWin::default()); }
                 });
+                ui.add_space(12.0);
+                ui.label(RichText::new(tr("Çalışma düzeni")).strong());
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space((ui.available_width() - 520.0).max(0.0) / 2.0);
+                    for (i, (n, h)) in super::LAYOUTS.iter().enumerate() {
+                        if ui.selectable_label(self.settings.layout == i as u8, tr(n)).on_hover_text(tr(h)).clicked() { self.apply_layout(i as u8); }
+                    }
+                });
                 let recent: Vec<String> = self.settings.recent.iter().filter(|r| std::path::Path::new(r).is_file()).take(8).cloned().collect();
                 if !recent.is_empty() {
                     ui.add_space(16.0);
