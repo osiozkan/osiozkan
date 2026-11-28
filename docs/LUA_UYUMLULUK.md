@@ -107,4 +107,4 @@ Aegisub'ın `[Aegisub Project Garbage]` → `Automation Scripts:` alanı okunur 
 - İletişim kutusu: adlı anahtarlı tablolar (`{a={…}}`), dize sayılar (`value="7"`), büyük harfli sınıf adları (`"IntEdit"`), `alpha` denetimi (metin kutusu).
 - `loadstring`/`load`/`dofile` ile derlenen kod betiğin globallerini görür.
 - `ipairs(subs)` sondan bir fazlasını okumaz (yanlış uyumluluk uyarısı kalktı); `lfs.chdir`, `lfs.touch`; olmayan klasörde `lfs.dir` hata verir; `util.color_from_style` geçersiz girdide `&H000000&`.
-- Bilinen fark: `rawget(_G, "aegisub")` nil ve `pairs(_G)` standart kütüphaneleri listelemez (betik ortamı vekil tablodur); `setmetatable(_G, …)` ortam zincirini koparır.
+- Betik ortamı globallerin kopyasıdır: `rawget(_G, "aegisub")`, `pairs(_G)` ve `setmetatable(_G, …)` (strict kipi) Aegisub'daki gibi çalışır.

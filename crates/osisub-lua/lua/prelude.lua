@@ -24,7 +24,12 @@ package.loaded["osisub"] = {
 }
 
 function __new_script_env(script_dir)
-  local env = setmetatable({}, { __index = G })
+  -- Aegisub'da her betiğin kendi global tablosu vardır: rawget(_G, "aegisub"), pairs(_G) ve
+  -- setmetatable(_G, …) (strict kipi) çalışsın diye globaller ortama kopyalanır; sonradan
+  -- eklenenler (require "re" gibi) __index ile görünür.
+  local env = {}
+  for k, v in pairs(G) do env[k] = v end
+  setmetatable(env, { __index = G })
   env._G = env
   -- Aegisub'da her betiğin kendi durumu var: loadstring/load ile derlenen kod betiğin
   -- globallerini görür (ör. loadstring("return helper()")). Burada ortam vekil tablosu olduğu
