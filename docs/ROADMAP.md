@@ -19,7 +19,7 @@
 - [x] Numaralı kısayollar: konuşan 1–10, stil 1–10, sarmala 1–8 (öncesi/sonrası etiket), renk 1–8; konuşan seçici (satır sayılarıyla)
 - [x] Başka altyazıyla nokta senkronu (çok noktalı senkronda hedef = referans altyazının satırı)
 - [x] Tuşa bas/bırak ile zamanlama (F8) (oynatırken bas = başlangıç, bırak = bitiş, sonraki satır)
-- [x] CSV/TSV içe aktarma (XLSX yok) (sütun eşleme: başlangıç/bitiş/metin/konuşan/stil, başlık satırı, ayraç)
+- [x] CSV/TSV içe aktarma (sütun eşleme: başlangıç/bitiş/metin/konuşan/stil, başlık satırı, ayraç); Excel .xlsx aç/kaydet (0.12.0; bağımlılıksız okuyucu, zaman biçimli hücreler, terim sözlüğü)
 
 ## Aegisub eşdeğerliği (2026-11-23 komut denetimi)
 - [x] Kare komutları: split before/after, snap to scene, shift to frame, start/length ±10 ms, lead in/out, boundary/large frame steps, select visible, insert at video time, grid move up/down, video jump start/end
@@ -28,10 +28,18 @@
 - [x] Kare PNG kaydet/kopyala, ses klibi WAV, spektrum 0–11 kHz, perspektif `\move` + keep `\org`, vektör kırpma nokta ekle / yeni şekil, kırpma tüm seçime
 - [x] Lua `aegisub.gui.*`, `set_status_text`, `project_properties` tam alanlar
 - [x] Karaoke kipi (0.11.0): dalga formunda hece seçimi, `time/next|prev` heceden heceye, başlangıç/uzunluk ±10 ms ve `/shift` seçili heceye (AudioTimingControllerKaraoke birebir)
-- [ ] Perspektif: `\org` "no \fax" kipi, dış düzlem (outer/lock outer), ızgara katmanı
+- [x] Perspektif: `\org` "no \fax" kipi, dış düzlem (outer/lock outer; Extradata `_aegi_perspective_ambient_plane`), düzlem ızgarası (0.12.0)
 - [x] Vektör kırpma serbest çizim (0.10.0), Ctrl+tık çizgi ↔ eğri (0.11.0)
 - [x] Video yakınlaştırma ön ayarları (50/100/200 %), altyazıyı saydam arka planla kare olarak kaydet (`video/frame/save/subs`) (0.10.0)
 - [x] Ctrl+←/→ (satır sınırı) varsayılan tuşu (0.11.0): metin kutusu odaktayken ok/Home/End tuşlu kısayollar tetiklenmez
+
+## 0.12.0 (2026-11-28)
+- [x] Çalışma düzenleri (Çeviri / Zamanlama / Tipografi / Kalite kontrol), başlangıç ekranında seçim
+- [x] Önceki bölümden yeni bölüm (GUI + CLI `new-episode`)
+- [x] Karaoke hece sınırı anahtar kareye/playhead'e yapışır
+- [x] Bağımsız veri kaybı incelemesi (10 bulgu; 9'u düzeltildi — bkz. DEVLOG)
+- [ ] MarginT/MarginB ayrı değerleri (V4++) kayıtta MarginV'ye iner (Aegisub da öyle; bilinçli bırakıldı)
+- [ ] SRT'de düz ters bölü (`C:\new`) ASS'te `\n` olur (ASS'te kaçışı yok)
 
 ## Çekirdek
 - [x] ASS/SSA oku-yaz, bilinmeyen bölümleri koru, CRLF algıla, UTF-8/16/Windows-1254
