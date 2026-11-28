@@ -40,7 +40,35 @@ pub fn to_script(text: &str) -> Script {
     Script::from_dialogues(parse(text))
 }
 
+/// Düz metindeki süslü parantezler ASS'te yorum bloğu sayılır (`{gülüyor} Merhaba` kaydedince
+/// kaybolurdu): `{\…}` biçimindeki gerçek etiket blokları (ör. `{\an8}`) dışındakiler libass'in
+/// `\{` `\}` kaçışıyla korunur; SRT'ye yazarken geri çevrilir.
+fn escape_literal_braces(s: &str) -> String {
+    if !s.contains(['{', '}']) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut rest = s;
+    while let Some(i) = rest.find(['{', '}']) {
+        out.push_str(&rest[..i]);
+        let r = &rest[i..];
+        if r.starts_with("{\\") {
+            if let Some(j) = r.find('}') {
+                out.push_str(&r[..=j]);
+                rest = &r[j + 1..];
+                continue;
+            }
+        }
+        out.push('\\');
+        out.push_str(&r[..1]);
+        rest = &r[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn srt_markup_to_ass(s: &str) -> String {
+    let s = escape_literal_braces(s);
     let s = s.replace('\n', "\\N");
     let mut out = String::with_capacity(s.len());
     let mut rest = s.as_str();
@@ -147,6 +175,7 @@ pub fn ass_text_to_srt(s: &str) -> String {
             '\\' => match chars.peek().map(|&(_, c)| c) {
                 Some('N') | Some('n') => { chars.next(); out.push('\n'); }
                 Some('h') => { chars.next(); out.push(' '); }
+                Some(b @ ('{' | '}')) => { chars.next(); out.push(b); }
                 _ => out.push('\\'),
             },
             c => out.push(c),
@@ -184,6 +213,15 @@ pub fn write(script: &Script) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_braces_survive_roundtrip() {
+        let src = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}{laughs} Hello }{\n\n";
+        let v = parse(src);
+        assert_eq!(v[0].text, "{\\an8}\\{laughs\\} Hello \\}\\{");
+        let back = write(&Script::from_dialogues(v));
+        assert!(back.contains("{\\an8}{laughs} Hello }{"), "{back}");
+    }
     #[test]
     fn srt_roundtrip() {
         let d = parse("1\n00:00:01,000 --> 00:00:02,500\n<i>Selam</i>\nDünya\n\n2\n00:00:03,000 --> 00:00:04,000\nx\n");

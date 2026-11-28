@@ -23,7 +23,9 @@ pub fn split(text: &str) -> Vec<Part<'_>> {
                 }
             }
         } else {
-            let e = rest.find('{').unwrap_or(rest.len());
+            // libass `\{` kaçışı düz metindir (SRT'den gelen gerçek süslü parantez)
+            let b = rest.as_bytes();
+            let e = (0..b.len()).find(|&i| b[i] == b'{' && (i == 0 || b[i - 1] != b'\\')).unwrap_or(rest.len());
             parts.push(Part::Text(&rest[..e]));
             rest = &rest[e..];
         }
@@ -101,7 +103,7 @@ pub fn strip_tags(text: &str) -> String {
 
 /// `\N`, `\n`, `\h` dönüşümleriyle görünür düz metin.
 pub fn visible_text(text: &str) -> String {
-    strip_tags(text).replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+    strip_tags(text).replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").replace("\\{", "{").replace("\\}", "}")
 }
 
 /// Okuma hızı hesabı için görünür karakter sayısı (boşluk ve satır sonları hariç).
@@ -192,5 +194,13 @@ mod leading_tests {
         assert_eq!(super::leading_blocks("{\\an8}{\\i1}üst{\\i0}"), "{\\an8}{\\i1}");
         assert_eq!(super::leading_blocks("metin"), "");
         assert_eq!(super::leading_blocks("{açık"), "");
+    }
+}
+
+#[cfg(test)]
+mod escaped_brace_tests {
+    #[test]
+    fn escaped_braces_are_text() {
+        assert_eq!(super::visible_text("{\\an8}A\\{x\\}B{\\i1}C"), "A{x}BC");
     }
 }
