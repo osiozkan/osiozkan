@@ -2154,7 +2154,16 @@ impl Media {
             if let Some(pos) = resp.interact_pointer_pos() {
                 // sınırın şimdiki zamanı (cs) → yeni zaman; toplam süre korunur
                 let cur: i64 = k_syls.iter().take(i + 1).map(|s| s.dur).sum();
-                let want = ((ms_of(pos.x) as i64 - d.start_time) as f64 / 10.0).round() as i64;
+                // anahtar karelere ve playhead'e yapışır (Shift tersine çevirir; Aegisub ses ekranı yapışması)
+                let mut m = ms_of(pos.x) as i64;
+                if self.snap_kf != ui.input(|i| i.modifiers.shift) {
+                    let tol = (self.ms_per_px * 6.0) as i64;
+                    let cands = self.keyframes.iter().copied().map(|k| self.framerate().map_or(k, |fr| fr.time_at_start(fr.frame_at(k)))).chain(std::iter::once(self.playhead));
+                    if let Some(k) = cands.filter(|k| (k - m).abs() <= tol && *k > d.start_time && *k < d.end_time).min_by_key(|k| (k - m).abs()) {
+                        m = k;
+                    }
+                }
+                let want = ((m - d.start_time) as f64 / 10.0).round() as i64;
                 let mut v = k_syls.clone();
                 osisub_core::karaoke::move_boundary(&mut v, i, want - cur);
                 let nt = osisub_core::karaoke::build_with_lead(&k_lead, &v);
