@@ -303,21 +303,26 @@ impl Move {
 /// hemen önünde bir blok bitiyorsa o bloğa ekler; değilse yeni `{tag}` bloğu açar.
 pub fn insert_tag_at(text: &str, pos: usize, tag: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let pos = pos.min(chars.len());
+    let mut pos = pos.min(chars.len());
+    // libass `\{` `\}` kaçışı düz metindir: blok sayılmaz, araya da etiket girmez
+    let esc = |i: usize| i > 0 && chars[i - 1] == '\\' && matches!(chars[i], '{' | '}');
+    if pos > 0 && pos < chars.len() && esc(pos) {
+        pos -= 1;
+    }
     // pos bir bloğun içinde mi?
     let mut open: Option<usize> = None;
     for (i, &c) in chars[..pos].iter().enumerate() {
         match c {
-            '{' => open = Some(i),
-            '}' => open = None,
+            '{' if open.is_none() && !esc(i) => open = Some(i),
+            '}' if open.is_some() => open = None,
             _ => {}
         }
     }
     let insert_at = if open.is_some() {
         chars[pos..].iter().position(|&c| c == '}').map(|k| pos + k)
-    } else if pos > 0 && chars[pos - 1] == '}' {
+    } else if pos > 0 && chars[pos - 1] == '}' && !esc(pos - 1) {
         Some(pos - 1)
-    } else if pos < chars.len() && chars[pos] == '{' {
+    } else if pos < chars.len() && chars[pos] == '{' && !esc(pos) {
         // hemen ardından blok başlıyorsa onun başına
         Some(pos + 1)
     } else {
@@ -515,5 +520,16 @@ mod tests {
         let (a, b) = remap_selection(t0, &t1, 8, 13).unwrap();
         let t2 = toggle_bool_tag(&t1, a, b, "i", false);
         assert_eq!(t2, "Merhaba {\\b1\\i1}dünya{\\i0\\b0}");
+    }
+}
+
+#[cfg(test)]
+mod escape_tests {
+    #[test]
+    fn insert_tag_respects_escaped_braces() {
+        let r = super::insert_tag_at("A\\{b\\}c", 4, "\\i1");
+        assert_eq!(crate::tags::visible_text(&r), "A{b}c", "{r}");
+        let t = crate::reveal::apply("a\\{b\\}", crate::reveal::Unit::Char, 300, 0);
+        assert_eq!(crate::tags::visible_text(&t), "a{b}", "{t}");
     }
 }

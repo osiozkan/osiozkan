@@ -28,46 +28,39 @@ fn split_text(text: &str) -> Vec<String> {
     parts
 }
 
-/// Baştaki etiket bloğu (varsa) — her parçaya taşınır (konum, stil etiketleri).
-fn leading_block(text: &str) -> Option<String> {
-    match tags::split(text).first() {
-        Some(Part::Block(b)) => Some(format!("{{{}}}", b)),
-        _ => None,
-    }
-}
-
-/// Parçanın sonunda italik/kalın/altı çizili açık mı (sonraki parçaya taşımak için).
-fn open_styles(text: &str) -> String {
-    let (mut i, mut b, mut u) = (false, false, false);
-    for p in tags::split(text) {
-        if let Part::Block(blk) = p {
-            for t in blk.split('\\').skip(1) {
-                let num = |n: &str| t.strip_prefix(n).filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit())).and_then(|r| r.parse::<u32>().ok());
-                if let Some(v) = num("i") {
-                    i = v > 0;
-                } else if let Some(v) = num("b") {
-                    b = v == 1 || v >= 600;
-                } else if let Some(v) = num("u") {
-                    u = v > 0;
-                } else if t == "r" {
-                    i = false;
-                    b = false;
-                    u = false;
-                }
+/// Metnin sonunda geçerli olan etiket durumu (blok gövdesi olarak): her etiketin son değeri
+/// (\pos/\an gibi ilk-geçerlilerde ilki), `\r` sıfırlar; karaoke (`\k`) ve `\t` taşınmaz,
+/// yalnız satırın baştaki `\t`'leri (tüm satırı canlandıran) korunur.
+fn carried_state(text: &str) -> String {
+    use crate::overrides::{self, Seg, Tag};
+    let mut st: Vec<Tag> = Vec::new();
+    for (bi, g) in overrides::parse(text).into_iter().enumerate() {
+        let Seg::Block(tags) = g else { continue };
+        for t in tags {
+            let n = t.name.as_str();
+            if n == "r" {
+                st.retain(|x| overrides::first_wins(&x.name));
+                if !t.arg.trim().is_empty() { st.push(t); }
+                continue;
             }
+            if matches!(n, "k" | "kf" | "ko" | "K" | "kt" | "" | "p") || (n == "t" && bi != 0) {
+                continue;
+            }
+            if n == "t" {
+                st.push(t);
+                continue;
+            }
+            if overrides::first_wins(n) {
+                if !st.iter().any(|x| x.name == n) { st.push(t); }
+                continue;
+            }
+            st.retain(|x| x.name != n);
+            st.push(t);
         }
     }
-    let mut s = String::new();
-    if i {
-        s.push_str("\\i1");
-    }
-    if b {
-        s.push_str("\\b1");
-    }
-    if u {
-        s.push_str("\\u1");
-    }
-    s
+    // \t'ler sona (önlerine konan sabit değerler animasyonu iptal etmesin)
+    let (ts, rest): (Vec<Tag>, Vec<Tag>) = st.into_iter().partition(|t| t.name == "t");
+    overrides::block_to_string(&rest.into_iter().chain(ts).collect::<Vec<_>>())
 }
 
 /// Satırı `\N` noktalarından ayrı olaylara böler. `keep_times`: her parça aynı zamanı alır
@@ -78,22 +71,23 @@ pub fn split_at_breaks(d: &Dialogue, keep_times: bool) -> Vec<Dialogue> {
     if parts.len() < 2 {
         return vec![d.clone()];
     }
-    let lead = leading_block(&d.text).unwrap_or_default();
     let mut texts: Vec<String> = Vec::new();
-    let mut carry = String::new();
     for (k, p) in parts.iter().enumerate() {
         let body = if k == 0 {
             p.clone()
         } else {
-            let mut pre = lead.clone();
-            if !carry.is_empty() {
-                pre.push_str(&format!("{{{}}}", carry));
+            // önceki parçaların sonundaki geçerli biçim durumu (renk, italik, konum, yazı tipi…) taşınır;
+            // eskiden ilk blok aynen kopyalanıyordu (`{\i1}İtalik{\i0} düz\Nikinci` ikinciyi italik yapıyordu)
+            let state = carried_state(&parts[..k].concat());
+            let pre = if state.is_empty() { String::new() } else { format!("{{{}}}", state) };
+            // parçanın kendi baştaki bloğu durumla birleşsin (`{..}{..}` yerine tek blok)
+            let pt = p.trim_start();
+            if !pre.is_empty() && pt.starts_with('{') && !pt.starts_with("{\\{") {
+                crate::overrides::clean(&format!("{}{}", pre, pt))
+            } else {
+                format!("{}{}", pre, pt)
             }
-            format!("{}{}", pre, p.trim_start())
         };
-        // sonraki parçaya taşınacak açık biçimler (bu parçaya kadarki tüm metin)
-        let upto: String = parts[..=k].concat();
-        carry = open_styles(&upto);
         texts.push(body.trim_end().to_string());
     }
     let texts: Vec<String> = texts.into_iter().filter(|t| !tags::visible_text(t).trim().is_empty()).collect();
@@ -175,7 +169,12 @@ mod tests {
         let v = split_at_breaks(&d("{\\an8\\pos(10,10)}Birinci satır{\\i1}\\Nikinci{\\i0} uzun satır"), false);
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].text, "{\\an8\\pos(10,10)}Birinci satır{\\i1}");
-        assert_eq!(v[1].text, "{\\an8\\pos(10,10)}{\\i1}ikinci{\\i0} uzun satır");
+        assert_eq!(v[1].text, "{\\an8\\pos(10,10)\\i1}ikinci{\\i0} uzun satır");
+        // ilk blok aynen kopyalanmaz: kapanmış italik taşınmaz, satır içi renk taşınır
+        let w = split_at_breaks(&d("{\\i1}Ital{\\i0} normal\\Nikinci"), true);
+        assert_eq!(w[1].text, "{\\i0}ikinci");
+        let w = split_at_breaks(&d("a {\\c&H0000FF&}kırmızı\\Nhâlâ kırmızı"), true);
+        assert_eq!(w[1].text, "{\\c&H0000FF&}hâlâ kırmızı");
         // 13 / 17 karakter → 3000 ms paylaşımı
         assert_eq!((v[0].start_time, v[0].end_time, v[1].start_time, v[1].end_time), (1000, 2300, 2300, 4000));
         let k = split_at_breaks(&d("a\\Nb\\N\\Nc"), true);

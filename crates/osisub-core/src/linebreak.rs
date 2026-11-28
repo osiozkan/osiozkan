@@ -36,11 +36,9 @@ fn layout(text: &str) -> Layout {
     for part in tags::split(text) {
         match part {
             Part::Block(b) => {
-                if let Some(i) = b.find("\\p") {
-                    let d: String = b[i + 2..].chars().take_while(|c| c.is_ascii_digit()).collect();
-                    if !d.is_empty() {
-                        drawing = d != "0";
-                    }
+                // \pos'taki "\p" çizim sayılmaz; \p1–\p9 çizimdir
+                if let Some(d) = tags::drawing_mode(b) {
+                    drawing = d;
                 }
                 pos += b.len() + 2;
             }
@@ -99,7 +97,8 @@ fn last_word_before(text: &str, at: usize) -> String {
 /// Metni en fazla iki satıra dengeli kırar. `max`: satır başına karakter sınırı.
 /// Kısa metin (≤ max) tek satır yapılır. Çizim, `\q2` ya da üç+ satır gerektiren metne dokunulmaz.
 pub fn balance(text: &str, max: usize) -> String {
-    if text.contains("\\q2") || text.contains("\\p1") {
+    let has_drawing = tags::split(text).iter().any(|p| matches!(p, Part::Block(b) if tags::drawing_mode(b) == Some(true)));
+    if text.contains("\\q2") || has_drawing {
         return text.to_string();
     }
     let starts_dash = |s: &str| {
@@ -191,6 +190,8 @@ mod tests {
         assert_eq!(b, "{\\i1}Bunu yapmamalıydın,{\\i0} şimdi hepimiz\\Nbüyük bir belanın içindeyiz.");
         assert_eq!(balance("- Geliyor musun? - Hayır.", 42), "- Geliyor musun?\\N- Hayır.");
         assert_eq!(balance("{\\p1}m 0 0 l 100 100 l 0 100{\\p0}", 10), "{\\p1}m 0 0 l 100 100 l 0 100{\\p0}");
+        let d2 = "{\\pos(1,2)\\p2}m 0 0 l 100 0 100 100 0 100 l 5 5 l 6 6";
+        assert_eq!(balance(d2, 10), d2);
         assert_eq!(balance("Tekkelimelikçokuzunbirsözcük", 10), "Tekkelimelikçokuzunbirsözcük");
     }
 

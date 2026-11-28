@@ -41,6 +41,10 @@ pub fn apply_alpha(text: &str, unit: Unit, span_ms: i64, fade_ms: i64, target: [
                 prev_space = true;
                 continue;
             }
+            // \{ \} kaçışı tek karakterdir (araya etiket girerse kaçış bozulur)
+            if c == '\\' && matches!(it.peek().map(|x| x.1), Some('{' | '}')) {
+                it.next();
+            }
             if unit == Unit::Char || prev_space {
                 starts.push((pi, bi));
             }
