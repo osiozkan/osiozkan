@@ -14,13 +14,18 @@ type ExtraCache = Rc<RefCell<Option<std::collections::BTreeMap<u32, (String, Str
 /// Üçüncü alan görünür dizin → ham dizin eşlemesidir: Aegisub gibi Lua yalnızca
 /// info/style/dialogue satırlarını görür (Script Info `;` yorumları, `[Aegisub Project Garbage]`,
 /// `[Fonts]`, Extradata gizli). Yoksa karaskel.collect_head ilk yorumda durup "No styles were found" verir.
-pub struct Subs(pub SharedScript, ExtraCache, VisMap);
+/// Dördüncü alan: salt okunur (Aegisub doğrulama işlevlerine subs'u salt okunur verir; yazma hata).
+pub struct Subs(pub SharedScript, ExtraCache, VisMap, bool);
 
 type VisMap = Rc<RefCell<Option<(usize, Vec<usize>)>>>;
 
 impl Subs {
     pub fn new(script: SharedScript) -> Subs {
-        Subs(script, Rc::new(RefCell::new(None)), Rc::new(RefCell::new(None)))
+        Subs(script, Rc::new(RefCell::new(None)), Rc::new(RefCell::new(None)), false)
+    }
+
+    pub fn read_only(script: SharedScript) -> Subs {
+        Subs(script, Rc::new(RefCell::new(None)), Rc::new(RefCell::new(None)), true)
     }
 }
 
@@ -344,10 +349,17 @@ fn last_section(script: &ass::Script) -> String {
 impl UserData for Subs {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_function(MetaMethod::Index, |lua, (ud, key): (AnyUserData, Value)| -> Result<Value> {
-            let (shared, cache, map) = {
+            let (shared, cache, map, ro) = {
                 let b = ud.borrow::<Subs>()?;
-                (b.0.clone(), b.1.clone(), b.2.clone())
+                (b.0.clone(), b.1.clone(), b.2.clone(), b.3)
             };
+            if ro {
+                if let Value::String(k) = &key {
+                    if matches!(k.to_str()?.as_ref(), "append" | "insert" | "delete" | "deleterange") {
+                        return Ok(Value::Function(lua.create_function(|_, _: mlua::MultiValue| -> Result<()> { Err(mlua::Error::runtime("Attempt to modify subtitles in read-only feature context.")) })?));
+                    }
+                }
+            }
             match &key {
                 Value::String(s) => {
                     let name = s.to_str()?.to_string();
@@ -447,6 +459,9 @@ impl UserData for Subs {
         methods.add_meta_function(MetaMethod::NewIndex, |lua, (ud, key, val): (AnyUserData, Value, Value)| {
             let (shared, cache, map) = {
                 let b = ud.borrow::<Subs>()?;
+                if b.3 {
+                    return Err(mlua::Error::runtime("Attempt to modify subtitles in read-only feature context."));
+                }
                 (b.0.clone(), b.1.clone(), b.2.clone())
             };
             let Some(i) = idx(&key) else { return Ok(()) };

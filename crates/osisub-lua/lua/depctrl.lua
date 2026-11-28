@@ -88,8 +88,13 @@ end
 local function config_path(namespace)
   local dir = aegisub.decode_path("?user/config")
   local lfs = package.loaded.lfs or require("lfs")
-  lfs.mkdir(aegisub.decode_path("?user"))
-  lfs.mkdir(dir)
+  -- üst klasörler de oluşturulur (?user'ın üstü yoksa yazma sessizce başarısız oluyordu)
+  local acc = dir:match("^[/\\]") and dir:sub(1, 1) or ""
+  for part in dir:gmatch("[^/\\]+") do
+    acc = acc .. part
+    lfs.mkdir(acc)
+    acc = acc .. "/"
+  end
   return dir .. "/" .. namespace .. ".json"
 end
 local function read_file(p)

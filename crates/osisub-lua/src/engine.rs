@@ -406,7 +406,8 @@ impl Engine {
         let f = self.inner.borrow().macros.get(id).and_then(|m| m.validate.clone());
         let Some(f) = f else { return true };
         let Ok(sel) = self.sel_table(selection) else { return false };
-        let subs = match self.lua.create_userdata(Subs::new(self.script.clone())) {
+        // Aegisub: doğrulama subs'u salt okunur görür; yazmaya çalışan doğrulama hata → makro kapalı
+        let subs = match self.lua.create_userdata(Subs::read_only(self.script.clone())) {
             Ok(s) => s,
             Err(_) => return false,
         };
@@ -422,7 +423,7 @@ impl Engine {
         let f = self.inner.borrow().macros.get(id).and_then(|m| m.is_active.clone());
         let Some(f) = f else { return false };
         let Ok(sel) = self.sel_table(selection) else { return false };
-        let Ok(subs) = self.lua.create_userdata(Subs::new(self.script.clone())) else { return false };
+        let Ok(subs) = self.lua.create_userdata(Subs::read_only(self.script.clone())) else { return false };
         matches!(f.call::<Value>((subs, sel, self.lua_active(active))), Ok(Value::Boolean(true)))
     }
 
@@ -471,7 +472,9 @@ impl Engine {
                 let mut it = vals.into_iter();
                 if let Some(Value::Table(t)) = it.next() {
                     let vis = crate::subs::visible_raw(&self.script.borrow());
-                    out.selection = Some(t.sequence_values::<i64>().filter_map(|v| v.ok()).filter(|&v| v >= 1).filter_map(|v| vis.get(v as usize - 1).map(|r| r + 1)).collect());
+                    let sel: Vec<usize> = t.sequence_values::<i64>().filter_map(|v| v.ok()).filter(|&v| v >= 1).filter_map(|v| vis.get(v as usize - 1).map(|r| r + 1)).collect();
+                    // Aegisub: boş seçim dönerse etkin satır seçilir (auto4_lua.cpp ProcessingMacro)
+                    out.selection = Some(if sel.is_empty() { vec![active + 1] } else { sel });
                 }
                 match it.next() {
                     Some(Value::Integer(i)) if i >= 1 => out.active = self.raw_from_lua(i as usize),

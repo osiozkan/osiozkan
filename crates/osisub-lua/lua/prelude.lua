@@ -105,6 +105,29 @@ package.preload["aegisub.unicode"] = function() return aegisub.__unicode end
 package.preload["aegisub.clipboard"] = function() return aegisub.__clipboard end
 package.preload["lfs"] = global_module("lfs", function() return aegisub.__lfs end)
 package.preload["clipboard"] = global_module("clipboard", function() return aegisub.__clipboard end)
+-- Yerel (Rust) işlevlerin hataları Lua'ya userdata olarak gelir ("runtime error: …" + iz):
+-- Aegisub'da düz dizedir (betikler `"Hata: " .. err` ya da err:match yapar). pcall/xpcall/
+-- coroutine.resume hata değerini temiz dizeye çevirir.
+local function clean_err(e)
+  if type(e) == "userdata" then
+    local s = tostring(e)
+    s = s:gsub("^runtime error: ", ""):gsub("^callback error: ", "")
+    s = s:gsub("\nstack traceback:.*$", "")
+    return s
+  end
+  return e
+end
+local real_pcall, real_xpcall, real_resume = pcall, xpcall, coroutine.resume
+local function pfix(ok, ...)
+  if ok then return true, ... end
+  return false, clean_err((...))
+end
+function pcall(f, ...) return pfix(real_pcall(f, ...)) end
+function xpcall(f, h, ...)
+  return real_xpcall(f, function(e) return h(clean_err(e)) end, ...)
+end
+coroutine.resume = function(co, ...) return pfix(real_resume(co, ...)) end
+
 -- require ile yüklenen include dosyaları (karaskel.lua → include("utils.lua")) için genel include;
 -- betiklerin kendi include'u ortamlarında ayrıca tanımlıdır.
 function include(name)

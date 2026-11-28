@@ -84,6 +84,15 @@ fn flag(args: &mut Vec<String>, name: &str) -> bool {
     }
 }
 
+/// Kare hızı: "23.976" ya da "24000/1001".
+fn parse_fps(v: &str) -> Option<f64> {
+    let f = match v.split_once('/') {
+        Some((a, b)) => a.trim().parse::<f64>().ok()? / b.trim().parse::<f64>().ok()?,
+        None => v.trim().parse::<f64>().ok()?,
+    };
+    (f.is_finite() && f > 0.0).then_some(f)
+}
+
 fn opt(args: &mut Vec<String>, name: &str) -> Option<String> {
     let i = args.iter().position(|a| a == name)?;
     if i + 1 < args.len() {
@@ -121,7 +130,7 @@ fn real_main(mut args: Vec<String>) -> Result<(), String> {
         "motion" => {
             let lines_arg = opt(&mut args, "--lines").ok_or("--lines gerekli (ör. --lines 5,6)")?;
             let start = opt(&mut args, "--start-frame").map(|v| v.parse::<i64>().map_err(|_| "--start-frame sayı olmalı")).transpose()?;
-            let fps: Option<f64> = opt(&mut args, "--fps").and_then(|v| v.parse().ok());
+            let fps: Option<f64> = opt(&mut args, "--fps").and_then(|v| parse_fps(&v));
             let tc = load_timecodes(&mut args)?;
             let mut o = osisub_core::motion::MotionOptions::default();
             o.position = !flag(&mut args, "--no-pos");
@@ -246,7 +255,7 @@ fn real_main(mut args: Vec<String>) -> Result<(), String> {
             if let Some(v) = opt(&mut args, "--lang") { o.lang = v; }
             if let Some(v) = opt(&mut args, "--top") { o.top = v.parse().map_err(|_| "--top 0-1 arası")?; }
             if let Some(v) = opt(&mut args, "--bottom") { o.bottom = v.parse().map_err(|_| "--bottom 0-1 arası")?; }
-            if let Some(v) = opt(&mut args, "--fps") { o.fps = v.parse().map_err(|_| "--fps sayı olmalı")?; }
+            if let Some(v) = opt(&mut args, "--fps") { o.fps = parse_fps(&v).ok_or("--fps sayı olmalı (ör. 23.976 ya da 24000/1001)")?; }
             if let Some(v) = opt(&mut args, "--bright") { o.detect.bright = v.parse().map_err(|_| "--bright 0-255")?; }
             o.also_top = flag(&mut args, "--also-top");
             o.exact = !flag(&mut args, "--coarse");
@@ -457,7 +466,7 @@ fn real_main(mut args: Vec<String>) -> Result<(), String> {
             let merge_short: Option<usize> = opt(&mut args, "--merge-short").and_then(|v| v.parse().ok());
             let recalc: Option<f64> = opt(&mut args, "--recalc").and_then(|v| v.parse().ok());
             let (ov, du, em, cl, so, sn) = (flag(&mut args, "--overlaps"), flag(&mut args, "--dupes"), flag(&mut args, "--empty"), flag(&mut args, "--clean"), flag(&mut args, "--sort"), flag(&mut args, "--snap"));
-            let fps: Option<f64> = opt(&mut args, "--fps").and_then(|v| v.parse().ok());
+            let fps: Option<f64> = opt(&mut args, "--fps").and_then(|v| parse_fps(&v));
             let tc = load_timecodes(&mut args)?;
             let inp = args.first().ok_or("girdi gerekli")?.clone();
             let out = args.get(1).cloned().unwrap_or_else(|| inp.clone());
@@ -825,7 +834,7 @@ fn real_main(mut args: Vec<String>) -> Result<(), String> {
                 if let Some((k, v)) = p.split_once('=') { params.insert(k.to_string(), v.to_string()); }
             }
             let sel_arg = opt(&mut args, "--select");
-            let fps = opt(&mut args, "--fps").and_then(|v| v.parse().ok());
+            let fps = opt(&mut args, "--fps").and_then(|v| parse_fps(&v));
             let timecodes = load_timecodes(&mut args)?.map(std::sync::Arc::new);
             if args.len() < 3 { return Err("kullanım: run <girdi> <betik.lua> <makro> [çıktı]".into()); }
             let (inp, lua, mac) = (args[0].clone(), args[1].clone(), args[2].clone());
