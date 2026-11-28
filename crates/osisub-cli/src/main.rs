@@ -9,7 +9,7 @@ use std::process::ExitCode;
 const HELP: &str = "osisub - anime altyazı aracı (komut satırı)
 
 KULLANIM:
-  osisub convert <girdi> <çıktı>          .ass/.ssa/.srt/.vtt arasında dönüştür
+  osisub convert <girdi> <çıktı>          biçim dönüştür (.ass/.srt/.vtt/.csv/.xlsx/…; uzantıdan)
   osisub check <dosya> [--profile netflix|netflix-kids|fansub|tv] [--cps N] [--len N] [--min-ms N] [--max-ms N] [--gap N] [--video v.mkv] [--ref kaynak.srt] [--width] [--collide] [--report rapor.html]
                 (--video: sahne değişimine ≤3 kare yakın başlangıç/bitiş, 1-2 karelik titreme)
   osisub compare <eski> <yeni> [--report fark.html]     (eklenen/silinen/değişen satırlar)

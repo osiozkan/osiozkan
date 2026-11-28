@@ -2435,6 +2435,7 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "fancy-regex",
+ "miniz_oxide 0.8.9",
 ]
 
 [[package]]

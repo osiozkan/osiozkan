@@ -8,7 +8,7 @@ pub fn ext_of(p: &Path) -> String {
 }
 
 /// Açılabilen altyazı uzantıları (GUI dosya süzgeçleri, sürükle-bırak, toplu dönüştürme).
-pub const OPEN_EXTS: &[&str] = &["ass", "ssa", "srt", "vtt", "lrc", "sub", "sbv", "ttml", "dfxp", "itt", "stl", "smi", "sami", "txt", "csv", "tsv"];
+pub const OPEN_EXTS: &[&str] = &["ass", "ssa", "srt", "vtt", "lrc", "sub", "sbv", "ttml", "dfxp", "itt", "stl", "smi", "sami", "txt", "csv", "tsv", "xlsx"];
 
 /// Başlıksız SubViewer: ilk dolu satır "00:00:01.00,00:00:02.00" biçiminde.
 fn looks_subviewer(text: &str) -> bool {
@@ -64,6 +64,9 @@ pub fn decode_with(bytes: &[u8], label: &str) -> Result<String, String> {
 /// Belirtilen kodlamayla dosya yükle (BOM varsa BOM önceliklidir).
 pub fn load_with_encoding(path: &Path, label: &str) -> Result<Script, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if ext_of(path) == "xlsx" {
+        return crate::xlsx::load_full(&bytes);
+    }
     if crate::stl::is_stl(&bytes) {
         return crate::stl::parse(&bytes);
     }
@@ -72,6 +75,9 @@ pub fn load_with_encoding(path: &Path, label: &str) -> Result<Script, String> {
 
 pub fn load(path: &Path) -> Result<Script, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    if ext_of(path) == "xlsx" {
+        return crate::xlsx::load_full(&bytes);
+    }
     // İkili EBU STL: uzantıdan bağımsız imzayla tanınır.
     if crate::stl::is_stl(&bytes) {
         return crate::stl::parse(&bytes);
@@ -99,6 +105,7 @@ pub fn to_string(s: &Script, ext: &str) -> String {
 pub fn to_bytes(s: &Script, ext: &str) -> Vec<u8> {
     match ext {
         "stl" => crate::stl::write(s, 25.0),
+        "xlsx" => crate::xlsx::to_bytes(s),
         _ => to_string(s, ext).into_bytes(),
     }
 }
