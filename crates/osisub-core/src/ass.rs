@@ -577,12 +577,13 @@ pub fn dialogue_line(d: &Dialogue) -> String {
         d.layer,
         time::format_ass(d.start_time),
         time::format_ass(d.end_time),
-        d.style,
-        d.actor,
+        // virgül alan ayırıcıdır (CSV/XLSX'ten gelen "Ali, Veli" metni kaydırırdı): Aegisub gibi ';'
+        d.style.replace(',', ";"),
+        d.actor.replace(',', ";"),
         d.margin_l,
         d.margin_r,
         d.margin_t,
-        d.effect,
+        d.effect.replace(',', ";"),
         if d.extra.is_empty() { String::new() } else { crate::extradata::prefix(&d.extra) },
         d.text
     )
@@ -741,8 +742,21 @@ pub fn decode_bytes(b: &[u8]) -> String {
             det.feed(b, true);
             let enc = det.guess(Some(b"tr"), false);
             if enc == encoding_rs::WINDOWS_1254 || enc == encoding_rs::WINDOWS_1252 || enc == encoding_rs::ISO_8859_2 {
-                // Tek baytlı Latin ailesi: Türkçe harfleri doğru eşleyen tablomuz var.
-                b.iter().map(|&c| cp1254(c)).collect()
+                // Tek baytlı Latin ailesi: Türkçe harfleri doğru eşleyen tablomuz var. Ama Türkçe
+                // ipucu Lehçe/Çekçe (1250, ISO-8859-2) dosyaları da 1254 sandırır: ipucusuz tahmin
+                // Orta Avrupa ise iki çözümü harf kümeleriyle karşılaştır (kısa Türkçe satırlar da
+                // ipucusuz 1250 görünür; onlarda Türkçe harfler kazanır).
+                let tr: String = b.iter().map(|&c| cp1254(c)).collect();
+                let plain = det.guess(None, false);
+                if plain == encoding_rs::WINDOWS_1250 || plain == encoding_rs::ISO_8859_2 {
+                    let other = plain.decode(b).0.into_owned();
+                    let n_tr = tr.chars().filter(|c| "ğĞıİşŞ".contains(*c)).count();
+                    let n_ce = other.chars().filter(|c| "ąćęłńśźżĄĆĘŁŃŚŹŻőűŐŰčďěňřšťžůČĎĚŇŘŠŤŽŮ".contains(*c)).count();
+                    if n_ce > n_tr {
+                        return other;
+                    }
+                }
+                tr
             } else {
                 enc.decode(b).0.into_owned()
             }
@@ -820,6 +834,32 @@ fn cp1254(c: u8) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn central_european_legacy_not_decoded_as_turkish() {
+        let line = |t: &str| format!("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{t}");
+        let pl = line("Zażółć gęślą jaźń. Część, jak się masz? Dziękuję bardzo.");
+        for enc in [encoding_rs::WINDOWS_1250, encoding_rs::ISO_8859_2] {
+            assert_eq!(decode_bytes(&enc.encode(&pl).0), pl, "{}", enc.name());
+        }
+        for tr in ["Şu işi bitir.", "Günaydın! Bugün hava çok güzel, değil mi? Işık şöyle."] {
+            let l = line(tr);
+            assert_eq!(decode_bytes(&encoding_rs::WINDOWS_1254.encode(&l).0), l);
+        }
+    }
+
+    #[test]
+    fn commas_in_fields_do_not_shift_columns() {
+        let mut d = Dialogue::default();
+        d.style = "Sign, top".into();
+        d.actor = "Ali, Veli".into();
+        d.effect = "a,b".into();
+        d.text = "Merhaba, dünya".into();
+        let s = Script::from_dialogues(vec![d]);
+        let back = Script::parse(&s.to_ass_string());
+        let b = back.dialogues().next().unwrap();
+        assert_eq!((b.style.as_str(), b.actor.as_str(), b.effect.as_str(), b.text.as_str()), ("Sign; top", "Ali; Veli", "a;b", "Merhaba, dünya"));
+    }
 
     const SAMPLE: &str = "[Script Info]\nTitle: t\nPlayResX: 1280\nPlayResY: 720\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Merhaba, dünya\nComment: 0,0:00:03.00,0:00:04.00,Default,x,0,0,0,,{\\k10}not\n\n[Aegisub Project Garbage]\nAudio File: a.mka\n";
 

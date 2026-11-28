@@ -209,7 +209,9 @@ pub fn write_sbv(script: &Script) -> String {
     let f = |ms: i64| format!("{}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
     let mut out = String::new();
     for d in script.dialogues().filter(|d| !d.comment) {
-        out.push_str(&format!("{},{}\n{}\n\n", f(d.start_time), f(d.end_time), tags::visible_text(&d.text)));
+        // boş satır blok ayracıdır: metindeki boş satırlar (\N\N) atılır, yoksa sonrası kaybolur
+        let body: Vec<String> = tags::visible_text(&d.text).lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();
+        out.push_str(&format!("{},{}\n{}\n\n", f(d.start_time), f(d.end_time), body.join("\n")));
     }
     out
 }
@@ -236,16 +238,32 @@ pub fn write_txt(script: &Script) -> String {
     script.dialogues().filter(|d| !d.comment).map(|d| tags::visible_text(&d.text).replace('\n', " ")).collect::<Vec<_>>().join("\n") + "\n"
 }
 
-fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+fn csv_field(s: &str, sep: char) -> String {
+    if s.contains([sep, '"', '\n', '\r']) || s.starts_with(' ') || s.ends_with(' ') { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+}
+
+/// Elektronik tablo zamanı: milisaniye hassasiyetli `H:MM:SS.mmm` (ASS santisaniyesi yuvarlamasın).
+fn sheet_time(ms: i64) -> String {
+    let ms = ms.max(0);
+    format!("{}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+}
+
+/// CSV/TSV yazımı: etiketler korunur, `\N` hücre içinde gerçek satır sonu olur (tırnaklı alan) —
+/// dosya açılıp kaydedilince ya da tabloda düzenlenip geri alınınca kayıp olmaz.
+pub fn write_delimited(script: &Script, sep: char) -> String {
+    let s = sep.to_string();
+    let mut out = ["Başlangıç", "Bitiş", "Stil", "Konuşan", "Metin"].join(&s);
+    out.push('\n');
+    for d in script.dialogues().filter(|d| !d.comment) {
+        let cells = [sheet_time(d.start_time), sheet_time(d.end_time), csv_field(&d.style, sep), csv_field(&d.actor, sep), csv_field(&d.text.replace("\\N", "\n"), sep)];
+        out.push_str(&cells.join(&s));
+        out.push('\n');
+    }
+    out
 }
 
 pub fn write_csv(script: &Script) -> String {
-    let mut out = String::from("Başlangıç,Bitiş,Stil,Konuşan,Metin\n");
-    for d in script.dialogues().filter(|d| !d.comment) {
-        out.push_str(&format!("{},{},{},{},{}\n", time::format_ass(d.start_time), time::format_ass(d.end_time), csv_field(&d.style), csv_field(&d.actor), csv_field(&tags::visible_text(&d.text).replace('\n', " / "))));
-    }
-    out
+    write_delimited(script, ',')
 }
 
 // ----------------------------------------------------------------- SubViewer 2

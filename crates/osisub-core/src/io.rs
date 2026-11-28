@@ -97,6 +97,7 @@ pub fn to_string(s: &Script, ext: &str) -> String {
         "itt" => crate::ttml::write(s, crate::ttml::Profile::Itt { fps: 24000.0 / 1001.0 }),
         "txt" => crate::formats::write_txt(s),
         "csv" => crate::formats::write_csv(s),
+        "tsv" => crate::formats::write_delimited(s, '\t'),
         _ => s.to_ass_string(),
     }
 }
@@ -114,7 +115,11 @@ pub fn to_bytes(s: &Script, ext: &str) -> Vec<u8> {
 pub fn save(s: &Script, path: &Path) -> Result<(), String> {
     let ext = ext_of(path);
     // .sub iki biçim olabilir: diskteki dosya SubViewer ise SubViewer olarak yaz (sessizce MicroDVD'ye çevirme)
-    let out = if ext == "sub" && std::fs::read(path).map_or(false, |b| { let t = decode_bytes(&b); t.contains("[INFORMATION]") || t.contains("[SUBTITLE]") || looks_subviewer(&t) }) {
+    // .txt içinde ASS betiği açılmışsa (bazı ekipler .ass'ı .txt olarak gönderir) ASS olarak kaydet: düz metne indirmek zamanları ve stilleri siler
+    let txt_holds_ass = ext == "txt" && std::fs::read(path).map_or(false, |b| { let t = decode_bytes(&b); t.contains("[Events]") || t.to_ascii_lowercase().contains("[script info]") });
+    let out = if txt_holds_ass {
+        s.to_ass_string().into_bytes()
+    } else if ext == "sub" && std::fs::read(path).map_or(false, |b| { let t = decode_bytes(&b); t.contains("[INFORMATION]") || t.contains("[SUBTITLE]") || looks_subviewer(&t) }) {
         crate::formats::write_subviewer(s).into_bytes()
     } else {
         to_bytes(s, &ext)
@@ -127,6 +132,45 @@ pub fn save(s: &Script, path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn one(s: &Script) -> crate::ass::Dialogue {
+        s.dialogues().next().cloned().unwrap()
+    }
+
+    #[test]
+    fn spreadsheet_and_sbv_roundtrips_keep_data() {
+        let mut d = crate::ass::Dialogue::default();
+        d.start_time = 1234;
+        d.end_time = 2000;
+        d.actor = "Ali".into();
+        d.text = "{\\i1}Line one{\\i0}\\Nline, \"two\"".into();
+        let s = Script::from_dialogues(vec![d.clone()]);
+        for ext in ["csv", "tsv"] {
+            let back = one(&load_str(&to_string(&s, ext), ext));
+            assert_eq!((back.start_time, back.end_time, back.actor.as_str(), back.text.as_str()), (1234, 2000, "Ali", d.text.as_str()), "{ext}");
+        }
+        let mut b = d.clone();
+        b.text = "a\\N\\Nb".into();
+        let back = load_str(&to_string(&Script::from_dialogues(vec![b]), "sbv"), "sbv");
+        assert_eq!(one(&back).text, "a\\Nb");
+    }
+
+    #[test]
+    fn ass_in_txt_saved_as_ass() {
+        let dir = std::env::temp_dir().join(format!("osisub-txt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("bolum.txt");
+        std::fs::write(&p, "[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n").unwrap();
+        let s = load(&p).unwrap();
+        save(&s, &p).unwrap();
+        let back = load(&p).unwrap();
+        assert_eq!((one(&back).start_time, one(&back).text.as_str()), (1000, "Hi"));
+        // yeni .txt dışa aktarma düz metin kalır
+        let q = dir.join("yeni.txt");
+        save(&s, &q).unwrap();
+        assert_eq!(std::fs::read_to_string(&q).unwrap().trim(), "Hi");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn explicit_encodings() {
         // "İyi şarkı" Windows-1254 baytları

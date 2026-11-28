@@ -16,11 +16,52 @@ pub fn parse(text: &str) -> Vec<Dialogue> {
         .collect();
     let mut v = srt::parse(&cleaned.join("\n\n"));
     for d in &mut v {
+        if d.text.contains('<') {
+            let (actor, t) = strip_cue_tags(&d.text);
+            d.text = t;
+            if let Some(a) = actor { d.actor = a; }
+        }
         if d.text.contains('&') {
             d.text = unescape(&d.text);
         }
     }
     v
+}
+
+/// WebVTT'ye özgü ipucu etiketleri: `<v Ad>` (konuşan → Konuşan alanı), `<c.sınıf>`, `<lang xx>`,
+/// `<ruby>`/`<rt>` (okunuş atılır, taban metin kalır) ve karaoke zaman damgaları `<00:01.500>`.
+/// Ekranda görünür metin olarak kalmasınlar (eskiden `&lt;v Bob&gt;` diye geri yazılıyordu).
+fn strip_cue_tags(s: &str) -> (Option<String>, String) {
+    let mut out = String::with_capacity(s.len());
+    let mut actor = None;
+    let mut rest = s;
+    let mut in_rt = false;
+    while let Some(i) = rest.find('<') {
+        if !in_rt { out.push_str(&rest[..i]); }
+        let Some(j) = rest[i..].find('>') else { if !in_rt { out.push_str(&rest[i..]); } rest = ""; break };
+        let tag = &rest[i + 1..i + j];
+        let name = tag.trim_start_matches('/').split(|c: char| c == '.' || c.is_whitespace()).next().unwrap_or("");
+        let stamp = !tag.is_empty() && tag.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') && tag.contains(':');
+        match name {
+            _ if stamp => {}
+            "v" => {
+                if !tag.starts_with('/') && actor.is_none() {
+                    // <v Ad> ya da <v.sınıf Ad>
+                    let a = &tag[1..];
+                    let a = if a.starts_with(char::is_whitespace) { a } else { a.split_once(char::is_whitespace).map_or("", |x| x.1) };
+                    if !a.trim().is_empty() { actor = Some(a.trim().to_string()); }
+                }
+            }
+            "c" | "lang" | "ruby" => {}
+            "rt" => in_rt = !tag.starts_with('/'),
+            _ => {
+                if !in_rt { out.push_str(&rest[i..i + j + 1]); }
+            }
+        }
+        rest = &rest[i + j + 1..];
+    }
+    if !in_rt { out.push_str(rest); }
+    (actor, out)
 }
 
 /// WebVTT karakter başvuruları (`&lt;3` → `<3`, `&nbsp;` → `\h`).
@@ -93,6 +134,15 @@ pub fn write(script: &Script) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cue_tags_are_not_visible_text() {
+        let v = parse("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Bob>Hello <c.yellow>there</c> <00:00:01.500>you</v>\n\n00:00:03.000 --> 00:00:04.000\n<ruby>漢<rt>かん</rt></ruby>字 <i>a</i> &lt;3\n");
+        assert_eq!((v[0].actor.as_str(), v[0].text.as_str()), ("Bob", "Hello there you"));
+        assert_eq!(v[1].text, "漢字 {\\i1}a{\\i0} <3");
+        let back = write(&Script::from_dialogues(v));
+        assert!(!back.contains("&lt;v") && !back.contains("&lt;c"), "{back}");
+    }
 
     #[test]
     fn position_cue_settings() {
