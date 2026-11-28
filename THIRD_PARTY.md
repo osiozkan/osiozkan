@@ -14,3 +14,6 @@ Windows sürüm paketi `ffmpeg/` klasöründe BtbN/FFmpeg-Builds'in GPL derlemes
 
 ## Tesseract OCR (harici, isteğe bağlı)
 PGS/VobSub/hardsub OCR için `tesseract` komutu çağrılır (Apache-2.0). Windows gece paketinde `tesseract/` klasöründe UB Mannheim derlemesi ve tessdata_fast `eng`/`tur`/`jpn` verisi bulunur (Apache-2.0; https://github.com/UB-Mannheim/tesseract, https://github.com/tesseract-ocr/tessdata_fast). Diğer sistemlerde kullanıcı kurar (`OSISUB_TESSERACT` ile yol verilebilir; Windows'ta `Program Files\Tesseract-OCR` de aranır).
+
+## Rust kütüphaneleri (seçme)
+Ses çözme yedeği için **Symphonia** (MPL-2.0, https://github.com/pdeljanov/Symphonia) değiştirilmeden bağlanır; Excel okuma/yazma için **miniz_oxide** (MIT/Zlib/Apache-2.0). Diğer Rust bağımlılıklarının lisansları `Cargo.lock`'taki sürümlerin kaynaklarında yer alır (çoğu MIT/Apache-2.0).
