@@ -164,6 +164,9 @@ pub struct RunOutcome {
     pub selection: Option<Vec<usize>>,
     pub active: Option<usize>,
     pub undo_desc: Option<String>,
+    /// Ara geri alma adımları (Aegisub: her `set_undo_point` o ana kadarki değişiklikleri ayrı adım
+    /// olarak işler): (açıklama, o andaki betik). Sondaki değişiklikler `undo_desc` ile son adımdır.
+    pub undo_steps: Vec<(String, osisub_core::Script)>,
     pub cancelled: bool,
     /// `aegisub.gui.set_cursor/set_selection` ile istenen metin kutusu seçimi: (başlangıç, bitiş=imleç),
     /// 0 tabanlı UTF-8 bayt konumları (Aegisub/Scintilla gibi). Makro bitince uygulanır.
@@ -208,6 +211,7 @@ pub(crate) struct Inner {
     pub include_dirs: Vec<PathBuf>,
     pub props: HashMap<String, String>,
     pub undo_desc: Option<String>,
+    pub undo_steps: Vec<(String, osisub_core::Script)>,
     pub clipboard: String,
     pub fonts: crate::fonts::FontDb,
     /// `aegisub.gui` için: makro süresince istenen metin seçimi (0 tabanlı bayt) ve durum metni.
@@ -280,6 +284,7 @@ impl Engine {
             text_sel_staged: None,
             status_text: None,
             undo_desc: None,
+            undo_steps: vec![],
             clipboard: String::new(),
             fonts: Default::default(),
         }));
@@ -436,6 +441,7 @@ impl Engine {
         {
             let mut i = self.inner.borrow_mut();
             i.undo_desc = None;
+            i.undo_steps.clear();
             i.text_sel_staged = None;
             i.status_text = None;
         }
@@ -462,13 +468,24 @@ impl Engine {
                 process.call((subs, cfg))
             }
         };
-        let (undo_desc, text_selection, status_text) = {
+        let (undo_desc, undo_steps, text_selection, status_text) = {
             let mut i = self.inner.borrow_mut();
-            (i.undo_desc.take(), i.text_sel_staged.take(), i.status_text.take())
+            (i.undo_desc.take(), std::mem::take(&mut i.undo_steps), i.text_sel_staged.take(), i.status_text.take())
         };
         match res {
             Ok(vals) => {
-                let mut out = RunOutcome { undo_desc, text_selection, status_text, ..Default::default() };
+                // son ara adımdan sonra değişiklik yoksa son adım odur (ayrı boş adım olmasın)
+                let mut undo_steps = undo_steps;
+                let mut undo_desc = undo_desc;
+                if let Some((d, last)) = undo_steps.last() {
+                    if last.entries == self.script.borrow().entries {
+                        undo_desc = Some(d.clone());
+                        undo_steps.pop();
+                    } else {
+                        undo_desc = None;
+                    }
+                }
+                let mut out = RunOutcome { undo_desc, undo_steps, text_selection, status_text, ..Default::default() };
                 let mut it = vals.into_iter();
                 if let Some(Value::Table(t)) = it.next() {
                     let vis = crate::subs::visible_raw(&self.script.borrow());

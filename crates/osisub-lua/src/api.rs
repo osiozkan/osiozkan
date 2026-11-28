@@ -288,10 +288,23 @@ pub(crate) fn install(lua: &Lua, inner: &InnerRc, script: &SharedScript) -> Resu
         let inn = inner.clone();
         aegisub.set(
             "set_undo_point",
-            lua.create_function(move |_, d: Option<String>| {
-                inn.borrow_mut().undo_desc = d;
-                Ok(())
-            })?,
+            {
+                let sc = script.clone();
+                lua.create_function(move |_, d: Option<String>| {
+                    let mut i = inn.borrow_mut();
+                    // Aegisub: her çağrı o ana kadarki değişiklikleri ayrı geri alma adımı yapar; bellek için
+                    // en çok 30 ara adım (sonrakiler son adımda birleşir)
+                    if i.undo_steps.len() < 30 {
+                        let cur = sc.borrow().clone();
+                        let changed = i.undo_steps.last().map_or(true, |(_, s)| s.entries != cur.entries);
+                        if changed {
+                            i.undo_steps.push((d.clone().unwrap_or_default(), cur));
+                        }
+                    }
+                    i.undo_desc = d;
+                    Ok(())
+                })?
+            },
         )?;
     }
 

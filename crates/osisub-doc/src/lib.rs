@@ -757,6 +757,9 @@ impl Document {
         if done.cancelled {
             return;
         }
+        for (d, sc) in done.undo_steps {
+            self.apply_new_script(if d.is_empty() { fallback_name } else { &d }, sc);
+        }
         let desc = done.undo_desc.unwrap_or_else(|| fallback_name.to_string());
         self.apply_new_script(&desc, done.script);
         if let Some(s) = done.selection {
@@ -780,6 +783,9 @@ impl Document {
             Ok(out) if out.cancelled => Ok((log, true)),
             Ok(out) => {
                 let after = engine.take_script();
+                for (d, sc) in out.undo_steps {
+                    self.apply_new_script(if d.is_empty() { &name } else { &d }, sc);
+                }
                 let desc = out.undo_desc.unwrap_or(name);
                 self.apply_new_script(&desc, after);
                 if let Some(s) = out.selection {
@@ -1143,6 +1149,30 @@ mod tests {
         d.undo();
         assert_eq!(d.stripped_text(a), "bir");
         assert!(!d.can_undo());
+    }
+
+    #[test]
+    fn each_undo_point_is_its_own_step() {
+        use osisub_lua::{Engine, HeadlessHost};
+        let dir = std::env::temp_dir().join(format!("osisub-undo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("u.lua");
+        std::fs::write(&p, "script_name='u'\naegisub.register_macro('u','u',function(subs, sel)\n local l = subs[sel[1]]; l.text = 'A'; subs[sel[1]] = l\n aegisub.set_undo_point('birinci')\n aegisub.set_undo_point('bos')\n l.text = 'B'; subs[sel[1]] = l\n aegisub.set_undo_point('ikinci')\nend)\n").unwrap();
+        let mut e = Engine::new(Box::new(HeadlessHost { quiet: true, ..Default::default() })).unwrap();
+        e.load_script(&p).unwrap();
+        let mut d = doc();
+        let a = first_dlg(&d);
+        d.select(vec![a], a);
+        d.run_macro(&mut e, 0).unwrap();
+        assert_eq!(d.stripped_text(a), "B");
+        assert_eq!(d.undo_desc(), Some("ikinci"));
+        d.undo();
+        assert_eq!(d.stripped_text(a), "A");
+        assert_eq!(d.undo_desc(), Some("birinci"));
+        d.undo();
+        assert_eq!(d.stripped_text(a), "bir");
+        assert!(!d.can_undo());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

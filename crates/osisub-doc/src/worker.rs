@@ -37,6 +37,8 @@ pub struct RunDone {
     pub selection: Option<Vec<usize>>,
     pub active: Option<usize>,
     pub undo_desc: Option<String>,
+    /// Ara geri alma adımları (`aegisub.set_undo_point`): (açıklama, o andaki betik)
+    pub undo_steps: Vec<(String, Script)>,
     pub cancelled: bool,
     pub log: String,
     /// `aegisub.gui` ile istenen metin kutusu seçimi (başlangıç, imleç; 0 tabanlı bayt).
@@ -189,6 +191,7 @@ impl Worker {
                                 selection: o.selection.map(|s| s.into_iter().filter(|&i| i >= 1).map(|i| i - 1).collect()),
                                 active: o.active.map(|a| a.saturating_sub(1)),
                                 undo_desc: o.undo_desc,
+                                undo_steps: o.undo_steps,
                                 cancelled: o.cancelled,
                                 log,
                                 text_selection: o.text_selection,
