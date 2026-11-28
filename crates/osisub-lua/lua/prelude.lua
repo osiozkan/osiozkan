@@ -8,7 +8,7 @@ package.loaded["osisub.time"] = { clock = N.clock, sleep = N.sleep }
 package.loaded["osisub.render"] = { bounds = N.render_bounds }
 -- osisub'a özgü API (Aegisub'da yok): require "osisub"
 package.loaded["osisub"] = {
-  version = "0.7.0",
+  version = N.version,
   tags = { clean = N.tags_clean, strip_notes = N.tags_strip_notes, lint = N.tags_lint, visible = N.visible_text },
   text = {
     upper = function(t, tr) return N.case(t, "upper", tr) end,
@@ -18,6 +18,7 @@ package.loaded["osisub"] = {
     balance = N.balance, unbreak = N.unbreak, tr_fix = N.tr_fix,
   },
   furigana = { strip = N.furigana_strip, has = N.furigana_has },
+  qc = N.qc,
   romaji_to_kana = N.romaji_to_kana,
   time = { format = N.time_format, parse = N.time_parse, clock = N.clock, sleep = N.sleep },
   render = package.loaded["osisub.render"],
