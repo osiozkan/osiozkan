@@ -3,7 +3,7 @@
 //! eklenip silinince, sıralanınca ya da kopyalanınca yer imi satırla birlikte gider; Aegisub
 //! dosyayı açıp kaydederken de korur.
 use crate::ass::{Entry, Script};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 pub const KEY: &str = "osisub.bookmark";
 
@@ -23,37 +23,11 @@ pub fn get(script: &Script, idx: usize) -> Option<String> {
 
 /// Yer imini koyar (`Some(not)`) ya da kaldırır (`None`). Satır değilse `false`.
 pub fn set(script: &mut Script, idx: usize, note: Option<&str>) -> bool {
-    let Some(Entry::Dialogue(d)) = script.entries.get(idx) else { return false };
-    let mut vals: BTreeMap<String, String> = script.extra_values(&d.extra);
-    match note {
-        Some(n) => { vals.insert(KEY.to_string(), n.to_string()); }
-        None => { vals.remove(KEY); }
+    if !matches!(script.entries.get(idx), Some(Entry::Dialogue(_))) {
+        return false;
     }
-    // intern_extra/clean_extradata yalnızca Extradata girdisi ekler/siler; bölüm olaylardan önce de
-    // olabilir. Satırı, öncesindeki Extradata dışı girdi sayısıyla yeniden bul.
-    let k = script.entries[..idx].iter().filter(|e| !is_extra(e)).count();
-    let new_ids = script.intern_extra(&vals);
-    let at = locate(script, k);
-    if let Some(Entry::Dialogue(d)) = script.entries.get_mut(at) {
-        d.extra = new_ids;
-    }
-    script.clean_extradata();
+    script.set_extra(&[idx], KEY, note);
     true
-}
-
-fn is_extra(e: &Entry) -> bool {
-    e.section() == crate::extradata::SEC_EXTRADATA
-}
-
-/// Öncesinde `k` tane Extradata dışı girdi bulunan Extradata dışı ilk girdinin indeksi.
-fn locate(script: &Script, k: usize) -> usize {
-    let mut n = 0;
-    for (i, e) in script.entries.iter().enumerate() {
-        if is_extra(e) { continue; }
-        if n == k { return i; }
-        n += 1;
-    }
-    script.entries.len()
 }
 
 /// Tüm yer imleri: (girdi indeksi, not), dosya sırasıyla.
@@ -134,7 +108,7 @@ mod tests {
     fn diger_extradata_korunur() {
         let mut s = sc(2);
         let i = s.entries.iter().position(|e| matches!(e, Entry::Dialogue(_))).unwrap();
-        let mut v = BTreeMap::new();
+        let mut v = std::collections::BTreeMap::new();
         v.insert("a-mo".to_string(), "veri".to_string());
         let id = s.intern_extra(&v);
         if let Entry::Dialogue(d) = &mut s.entries[i] { d.extra = id; }

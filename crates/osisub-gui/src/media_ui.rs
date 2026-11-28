@@ -139,12 +139,19 @@ pub struct Media {
     shear_axis: Option<u8>,
     /// perspektif aracı: son oturtulan dörtgen (satır, satır metni, köşeler) ve sürüklenen köşe (4 = tümü)
     vt_quad: Option<(usize, String, [(f64, f64); 4])>,
-    vt_qdrag: Option<(usize, [(f64, f64); 4], (f64, f64))>,
+    /// sürükleme başlangıcı: (tutamaç: 0–3 iç köşe, 4 = içeriden taşı, 5–8 dış köşe; dörtgen; çapa; c1; c2)
+    vt_qdrag: Option<(usize, [(f64, f64); 4], (f64, f64), (f64, f64), (f64, f64))>,
+    /// perspektif dış düzlemi: (satır, satır metni, c1, c2) — iç dörtgenin düzlemdeki (u,v) dikdörtgeni
+    vt_plane: Option<(usize, String, (f64, f64), (f64, f64))>,
     /// perspektif aracı için uygulamanın doldurduğu: etkin satırın kutusu (satır, metin, w, h) ve kamera uzaklığı
     pub persp_box: Option<(usize, String, (f64, f64))>,
     pub persp_dist: f64,
-    /// Perspektif aracı: satırdaki \org'u koru (Aegisub ORGMODE_KEEP)
-    pub persp_keep_org: bool,
+    /// Perspektif aracı \org kipi (Aegisub ORGMODE): 0 = dörtgen ortası, 1 = \fax olmadan, 2 = satırdakini koru
+    pub persp_org_mode: u8,
+    /// Perspektif aracı: dış düzlem (Aegisub ambient plane), düzlemi kilitle, düzlem ızgarası
+    pub persp_outer: bool,
+    pub persp_lock_outer: bool,
+    pub persp_grid: bool,
     /// İstenen yakınlaştırma (1.0 = %100 gerçek piksel); sonraki çizimde uygulanır
     pub zoom_preset: Option<f32>,
     /// perspektif aracı LayoutRes'siz betiğe değer yazdı: uygulama LayoutRes'i ekler
@@ -230,7 +237,11 @@ impl Media {
             ref_overlay: None,
             ar_override: None,
             persp_dist: osisub_core::perspective::DIST_PX,
-            persp_keep_org: false,
+            persp_org_mode: 0,
+            persp_outer: false,
+            persp_lock_outer: false,
+            persp_grid: false,
+            vt_plane: None,
             zoom_preset: None,
             persp_need_layout: false,
             vt_vdrag: None,
@@ -1685,14 +1696,52 @@ impl Media {
                         } else if let Some(q) = ov::get_initial(&d.text, "clip").and_then(|t| t.args().last().cloned()).and_then(|dr| pp::quad_from_clip(&dr)) {
                             q
                         } else {
-                            let (cx, cy) = (cur.0 as f64, cur.1 as f64);
-                            [(cx - bw / 2.0, cy - bh / 2.0), (cx + bw / 2.0, cy - bh / 2.0), (cx + bw / 2.0, cy + bh / 2.0), (cx - bw / 2.0, cy + bh / 2.0)]
+                            // konum hizalama noktasıdır: kutu \an'a göre (an7 = sol üst, an2 = alt orta…)
+                            let st_an = doc.script.style_by_name(&d.style).map_or(2, |st| st.align);
+                            let an = num("an").map(|n| n as i32).unwrap_or(st_an).clamp(1, 9);
+                            let x0 = cur.0 as f64 - bw * [0.0, 0.5, 1.0][((an - 1) % 3) as usize];
+                            let y0 = cur.1 as f64 - bh * [1.0, 0.5, 0.0][((an - 1) / 3) as usize];
+                            pp::make_rect((x0, y0), (x0 + bw, y0 + bh))
                         }
                     }
                 };
+                // dış düzlem: satırın Extradata'sından (Aegisub ambient plane) ya da varsayılan (iç dörtgen düzlemin ortasında yarı boyutta)
+                let (c1, c2) = match &self.vt_plane {
+                    Some((l, t, c1, c2)) if *l == at && *t == d.text => (*c1, *c2),
+                    _ => {
+                        let saved = doc.script.extra_values(&d.extra).get(pp::PLANE_KEY).and_then(|v| pp::parse_plane(v));
+                        let c = saved.and_then(|o| pp::plane_coords(&o, &quad)).unwrap_or(((0.25, 0.25), (0.75, 0.75)));
+                        self.vt_plane = Some((at, d.text.clone(), c.0, c.1));
+                        c
+                    }
+                };
+                let outer_on = self.persp_outer;
+                let locked = outer_on && self.persp_lock_outer;
+                let outer = pp::outer_from_inner(&quad, c1, c2);
                 let sq: Vec<Pos2> = quad.iter().map(|q| to_screen(q.0 as f32, q.1 as f32)).collect();
+                let so: Vec<Pos2> = outer.iter().map(|q| to_screen(q.0 as f32, q.1 as f32)).collect();
+                if self.persp_grid {
+                    // düzlem ızgarası: dış düzlem varsa onun üzerinde, yoksa iç dörtgenden taşarak
+                    let lines = if outer_on { pp::grid_lines(&outer, 8, 0) } else { pp::grid_lines(&quad, 4, 6) };
+                    for (a, b, f) in lines {
+                        let (pa, pb) = (to_screen(a.0 as f32, a.1 as f32), to_screen(b.0 as f32, b.1 as f32));
+                        if pa.x.is_finite() && pa.y.is_finite() && pb.x.is_finite() && pb.y.is_finite() {
+                            p.line_segment([pa, pb], Stroke::new(1.0, Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, (f * 90.0) as u8)));
+                        }
+                    }
+                }
                 for i in 0..4 {
                     p.line_segment([sq[i], sq[(i + 1) % 4]], Stroke::new(1.5, col));
+                }
+                if outer_on {
+                    // dış düzlem kesikli çizgiyle
+                    for i in 0..4 {
+                        let (a, b) = (so[i], so[(i + 1) % 4]);
+                        let n = ((b - a).length() / 12.0).ceil().max(1.0) as usize;
+                        for k in (0..n).step_by(2) {
+                            p.line_segment([a + (b - a) * (k as f32 / n as f32), a + (b - a) * (((k + 1) as f32 / n as f32).min(1.0))], Stroke::new(1.5, Color32::from_rgb(0xe5, 0xc0, 0x6b)));
+                        }
+                    }
                 }
                 // iç ızgara (perspektifi görmek için): kenar orta noktaları
                 let mid = |a: Pos2, b: Pos2| a + (b - a) * 0.5;
@@ -1702,44 +1751,116 @@ impl Media {
                 for (i, s) in sq.iter().enumerate() {
                     p.rect_filled(Rect::from_center_size(*s, egui::vec2(9.0, 9.0)), 1.0, if i == 0 { Color32::from_rgb(0x6b, 0xc5, 0xe5) } else { col });
                 }
-                p.text(vis.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, crate::i18n::tr("Perspektif: köşeleri sürükle (mavi = sol üst) · içeriden sürükle: taşı · sağ tık: perspektifi kaldır"), egui::FontId::proportional(11.0), Color32::from_rgba_unmultiplied(255, 255, 255, 190));
+                if outer_on {
+                    for s in &so {
+                        p.circle_filled(*s, 5.0, Color32::from_rgb(0xe5, 0xc0, 0x6b));
+                    }
+                }
+                let help = if outer_on {
+                    if locked { crate::i18n::tr("Perspektif (düzlem kilitli): iç köşeler serbest, düzlem satırla gider · sarı köşeler: düzlemi değiştir, satır yerinde kalır") } else { crate::i18n::tr("Perspektif (dış düzlem): sarı köşeler düzlemi taşır, satır onunla gider · iç köşeler ve içerisi düzlemde kayar") }
+                } else {
+                    crate::i18n::tr("Perspektif: köşeleri sürükle (mavi = sol üst) · içeriden sürükle: taşı · sağ tık: perspektifi kaldır")
+                };
+                p.text(vis.left_top() + egui::vec2(6.0, 6.0), egui::Align2::LEFT_TOP, help, egui::FontId::proportional(11.0), Color32::from_rgba_unmultiplied(255, 255, 255, 190));
                 let inside = |q: Pos2| (0..4).all(|i| { let (a, b) = (sq[i], sq[(i + 1) % 4]); (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x) >= 0.0 });
                 if r.drag_started() {
                     if let Some(pos) = press.or(ptr) {
-                        let hit = (0..4).find(|&i| sq[i].distance(pos) < 10.0).or_else(|| inside(pos).then_some(4));
+                        let hit = (0..4)
+                            .find(|&i| sq[i].distance(pos) < 10.0)
+                            .or_else(|| if outer_on { (0..4).find(|&i| so[i].distance(pos) < 10.0).map(|i| i + 5) } else { None })
+                            .or_else(|| inside(pos).then_some(4));
                         let (x, y) = to_script(pos);
-                        self.vt_qdrag = hit.map(|h| (h, quad, (x as f64, y as f64)));
+                        self.vt_qdrag = hit.map(|h| (h, quad, (x as f64, y as f64), c1, c2));
                     }
                 }
                 if r.dragged() {
-                    if let (Some((h, q0, anchor)), Some(pos)) = (self.vt_qdrag, ptr) {
+                    if let (Some((h, q0, anchor, c10, c20)), Some(pos)) = (self.vt_qdrag, ptr) {
                         let (x, y) = to_script(pos);
-                        let (x, y) = (x as f64, y as f64);
-                        let mut q = q0;
-                        if h < 4 {
-                            q[h] = ((x * 2.0).round() / 2.0, (y * 2.0).round() / 2.0);
-                        } else {
-                            let (dx, dy) = ((x - anchor.0).round(), (y - anchor.1).round());
-                            for c in q.iter_mut() { *c = (c.0 + dx, c.1 + dy); }
-                        }
-                        let fitted = match (self.persp_keep_org, pair("org")) {
-                            (true, Some(o)) => pp::fit_org(&q, bw, bh, dist, o),
-                            _ => pp::fit(&q, bw, bh, dist),
-                        };
-                        if let Some((pr, org, _err)) = fitted {
-                            let text = pp::apply(&d.text, &pr, org);
-                            if text != d.text {
-                                let key = format!("vt:persp:{}", at);
-                                let t2 = text.clone();
-                                doc.edit_keyed("Perspektif", Some(&key), |tx| tx.dialogue_mut(at, |dd| dd.text = t2));
-                                self.persp_need_layout = true;
+                        let pt = ((x as f64 * 2.0).round() / 2.0, (y as f64 * 2.0).round() / 2.0);
+                        let outer0 = pp::outer_from_inner(&q0, c10, c20);
+                        let (mut q, mut c1n, mut c2n) = (q0, c10, c20);
+                        // Aegisub VisualToolPerspective::UpdateDrag ile aynı kurallar
+                        match h {
+                            0..=3 if outer_on && !locked => {
+                                let uv = pp::xy_to_uv(&outer0, pt);
+                                let left = h == 0 || h == 3;
+                                let top = h < 2;
+                                c1n = (if left { uv.0 } else { c10.0 }, if top { uv.1 } else { c10.1 });
+                                c2n = (if left { c20.0 } else { uv.0 }, if top { c20.1 } else { uv.1 });
+                                q = pp::inner_from_outer(&outer0, c1n, c2n);
                             }
-                            self.vt_quad = Some((at, text, q));
+                            0..=3 => q[h] = pt,
+                            4 if outer_on && !locked => {
+                                let (a, b) = (pp::xy_to_uv(&outer0, anchor), pp::xy_to_uv(&outer0, (x as f64, y as f64)));
+                                let du = (b.0 - a.0, b.1 - a.1);
+                                c1n = (c10.0 + du.0, c10.1 + du.1);
+                                c2n = (c20.0 + du.0, c20.1 + du.1);
+                                q = pp::inner_from_outer(&outer0, c1n, c2n);
+                            }
+                            4 => {
+                                let (dx, dy) = ((x as f64 - anchor.0).round(), (y as f64 - anchor.1).round());
+                                for c in q.iter_mut() { *c = (c.0 + dx, c.1 + dy); }
+                            }
+                            _ if locked => {
+                                // düzlem köşesi kilitliyken: satır yerinde, düzlem değişir (c yeniden hesaplanır)
+                                let j = h - 5;
+                                let (w, hh) = (c20.0 - c10.0, c20.1 - c10.1);
+                                let (mut d1, mut d2) = ((-c10.0 / w, -c10.1 / hh), ((1.0 - c10.0) / w, (1.0 - c10.1) / hh));
+                                let uv = pp::xy_to_uv(&q0, pt);
+                                if j == 0 || j == 3 { d1.0 = uv.0 } else { d2.0 = uv.0 }
+                                if j < 2 { d1.1 = uv.1 } else { d2.1 = uv.1 }
+                                let (dw, dh) = (d2.0 - d1.0, d2.1 - d1.1);
+                                c1n = (-d1.0 / dw, -d1.1 / dh);
+                                c2n = ((1.0 - d1.0) / dw, (1.0 - d1.1) / dh);
+                            }
+                            _ => {
+                                let mut o = outer0;
+                                o[h - 5] = pt;
+                                if pp::is_convex(&o) { q = pp::inner_from_outer(&o, c10, c20); }
+                            }
+                        }
+                        let finite = q.iter().all(|p| p.0.is_finite() && p.1.is_finite()) && [c1n.0, c1n.1, c2n.0, c2n.1].iter().all(|v| v.is_finite());
+                        if finite && pp::is_convex(&q) && pp::is_convex(&pp::outer_from_inner(&q, c1n, c2n)) {
+                            let fitted = match (self.persp_org_mode, pair("org")) {
+                                (2, Some(o)) => pp::fit_org(&q, bw, bh, dist, o),
+                                (1, _) => pp::fit_org(&q, bw, bh, dist, pp::nofax_org(&q, dist)),
+                                _ => pp::fit(&q, bw, bh, dist),
+                            };
+                            if let Some((pr, org, _err)) = fitted {
+                                let text = pp::apply(&d.text, &pr, org);
+                                if text != d.text {
+                                    let key = format!("vt:persp:{}", at);
+                                    let t2 = text.clone();
+                                    doc.edit_keyed("Perspektif", Some(&key), |tx| tx.dialogue_mut(at, |dd| dd.text = t2));
+                                    self.persp_need_layout = true;
+                                }
+                                self.vt_plane = Some((at, text.clone(), c1n, c2n));
+                                self.vt_quad = Some((at, text, q));
+                            }
                         }
                     }
                 }
                 if r.drag_stopped() {
-                    self.vt_qdrag = None;
+                    // dış düzlem seçili satırlara Aegisub biçiminde kaydedilir (dosyayı Aegisub'da açınca da düzlem gelir)
+                    if self.vt_qdrag.take().is_some() && outer_on {
+                        if let (Some((l, t, q)), Some((_, _, c1, c2))) = (&self.vt_quad, &self.vt_plane) {
+                            if *l == at {
+                                let o = pp::outer_from_inner(q, *c1, *c2);
+                                let mut idx: Vec<usize> = doc.selection.iter().copied().filter(|&i| matches!(doc.script.entries.get(i), Some(Entry::Dialogue(_)))).collect();
+                                if !idx.contains(&at) { idx.push(at); }
+                                let mut s2 = doc.script.clone();
+                                if s2.set_extra(&idx, pp::PLANE_KEY, Some(&pp::format_plane(&o))) > 0 {
+                                    let t = t.clone();
+                                    let (c1, c2) = (*c1, *c2);
+                                    doc.apply_new_script("Perspektif düzlemi", s2);
+                                    // ekleme satır indekslerini kaydırmış olabilir: önbellekler yeni etkin satıra
+                                    let a2 = doc.active;
+                                    self.vt_quad = Some((a2, t.clone(), *q));
+                                    self.vt_plane = Some((a2, t, c1, c2));
+                                }
+                            }
+                        }
+                    }
                 }
                 if r.secondary_clicked() {
                     let mut text = d.text.clone();

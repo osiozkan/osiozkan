@@ -204,6 +204,38 @@ impl Script {
         ids
     }
 
+    /// Satırların (`idxs`, girdi indeksi) Extradata'sında `key`'i ayarlar (`Some`) ya da siler
+    /// (`None`); kullanılmayan girdiler temizlenir. Extradata bölümü olaylardan önce de olabileceği
+    /// için satırlar Extradata dışı sıralarıyla yeniden bulunur. Dönüş: değişen satır sayısı.
+    pub fn set_extra(&mut self, idxs: &[usize], key: &str, value: Option<&str>) -> usize {
+        let is_extra = |e: &Entry| e.section() == SEC_EXTRADATA;
+        let ord: Vec<usize> = idxs.iter().filter(|&&i| matches!(self.entries.get(i), Some(Entry::Dialogue(_)))).map(|&i| self.entries[..i].iter().filter(|e| !is_extra(e)).count()).collect();
+        let locate = |s: &Script, k: usize| s.entries.iter().enumerate().filter(|(_, e)| !is_extra(e)).nth(k).map(|(i, _)| i);
+        let mut changed = 0;
+        for k in ord {
+            let Some(at) = locate(self, k) else { continue };
+            let Entry::Dialogue(d) = &self.entries[at] else { continue };
+            let mut vals = self.extra_values(&d.extra);
+            let before = vals.clone();
+            match value {
+                Some(v) => { vals.insert(key.to_string(), v.to_string()); }
+                None => { vals.remove(key); }
+            }
+            if vals == before { continue; }
+            let ids = self.intern_extra(&vals);
+            if let Some(at) = locate(self, k) {
+                if let Entry::Dialogue(d) = &mut self.entries[at] {
+                    d.extra = ids;
+                    changed += 1;
+                }
+            }
+        }
+        if changed > 0 {
+            self.clean_extradata();
+        }
+        changed
+    }
+
     /// Hiçbir satırın başvurmadığı Extradata girdilerini siler (Aegisub kayıtta yapar).
     pub fn clean_extradata(&mut self) -> usize {
         let used: std::collections::HashSet<u32> = self.dialogues().flat_map(|d| d.extra.iter().copied()).collect();

@@ -264,9 +264,237 @@ pub fn quad_from_clip(drawing: &str) -> Option<[(f64, f64); 4]> {
     Some(q)
 }
 
+// ---------------------------------------------------------------- dış düzlem (Aegisub ambient plane)
+//
+// Aegisub perspektif aracının "dış düzlem" kipi: satırın dörtgeni (iç) daha büyük bir düzlem
+// dörtgeninin (dış; ör. tabelanın tamamı ya da bina cephesi) içinde (u,v) dikdörtgeni olarak
+// tutulur. Dış köşeleri sürüklemek iç dörtgeni aynı düzlemde taşır; kilitliyken dış düzlem
+// yerinde kalır ve iç köşeler o düzlemde kayar. Dış düzlem satırın Extradata'sına Aegisub ile
+// aynı anahtar ve biçimde yazılır ("x;y|x;y|x;y|x;y", betik koordinatı).
+
+pub type Quad = [(f64, f64); 4];
+
+/// Aegisub `_aegi_perspective_ambient_plane` Extradata anahtarı.
+pub const PLANE_KEY: &str = "_aegi_perspective_ambient_plane";
+
+/// Birim kareyi (0,0)(1,0)(1,1)(0,1) dörtgene götüren izdüşüm matrisi (Heckbert).
+fn square_to_quad(q: &Quad) -> [f64; 9] {
+    let [(x0, y0), (x1, y1), (x2, y2), (x3, y3)] = *q;
+    let (dx1, dx2, dx3) = (x1 - x2, x3 - x2, x0 - x1 + x2 - x3);
+    let (dy1, dy2, dy3) = (y1 - y2, y3 - y2, y0 - y1 + y2 - y3);
+    let (g, h) = if dx3.abs() < 1e-12 && dy3.abs() < 1e-12 {
+        (0.0, 0.0)
+    } else {
+        let den = dx1 * dy2 - dx2 * dy1;
+        ((dx3 * dy2 - dx2 * dy3) / den, (dx1 * dy3 - dx3 * dy1) / den)
+    };
+    [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1.0]
+}
+
+fn apply_h(m: &[f64; 9], (u, v): (f64, f64)) -> (f64, f64) {
+    let w = m[6] * u + m[7] * v + m[8];
+    ((m[0] * u + m[1] * v + m[2]) / w, (m[3] * u + m[4] * v + m[5]) / w)
+}
+
+/// Dörtgen içi (u,v) → ekran noktası (Aegisub UVToXY).
+pub fn uv_to_xy(q: &Quad, uv: (f64, f64)) -> (f64, f64) {
+    apply_h(&square_to_quad(q), uv)
+}
+
+/// Ekran noktası → dörtgen içi (u,v) (Aegisub XYToUV). Dejenere dörtgende NaN.
+pub fn xy_to_uv(q: &Quad, p: (f64, f64)) -> (f64, f64) {
+    let m = square_to_quad(q);
+    // 3×3 tersi (eşlenik matris; ölçek önemsiz)
+    let inv = [
+        m[4] * m[8] - m[5] * m[7],
+        m[2] * m[7] - m[1] * m[8],
+        m[1] * m[5] - m[2] * m[4],
+        m[5] * m[6] - m[3] * m[8],
+        m[0] * m[8] - m[2] * m[6],
+        m[2] * m[3] - m[0] * m[5],
+        m[3] * m[7] - m[4] * m[6],
+        m[1] * m[6] - m[0] * m[7],
+        m[0] * m[4] - m[1] * m[3],
+    ];
+    apply_h(&inv, p)
+}
+
+/// İki köşeden eksene hizalı dikdörtgen (sol üst, sağ üst, sağ alt, sol alt).
+pub fn make_rect(a: (f64, f64), b: (f64, f64)) -> Quad {
+    [(a.0, a.1), (b.0, a.1), (b.0, b.1), (a.0, b.1)]
+}
+
+/// Köşegenlerin kesişimi (Aegisub QuadMidpoint).
+pub fn quad_midpoint(q: &Quad) -> (f64, f64) {
+    uv_to_xy(q, (0.5, 0.5))
+}
+
+/// Dörtgen dışbükey mi (köşegenler içeride kesişir; Aegisub sürüklemede bunu ister).
+pub fn is_convex(q: &Quad) -> bool {
+    let cross = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+    let s: Vec<f64> = (0..4).map(|i| cross(q[i], q[(i + 1) % 4], q[(i + 2) % 4])).collect();
+    s.iter().all(|&x| x > 0.0) || s.iter().all(|&x| x < 0.0)
+}
+
+/// İç dörtgenin dış düzlemdeki (u,v) dikdörtgeni `c1`–`c2` iken dış dörtgen (Aegisub UpdateOuter).
+pub fn outer_from_inner(inner: &Quad, c1: (f64, f64), c2: (f64, f64)) -> Quad {
+    let (dx, dy) = (c2.0 - c1.0, c2.1 - c1.1);
+    let uv = make_rect((-c1.0 / dx, -c1.1 / dy), ((1.0 - c1.0) / dx, (1.0 - c1.1) / dy));
+    [uv_to_xy(inner, uv[0]), uv_to_xy(inner, uv[1]), uv_to_xy(inner, uv[2]), uv_to_xy(inner, uv[3])]
+}
+
+/// Dış dörtgen ve (u,v) dikdörtgeninden iç dörtgen (Aegisub UpdateInner).
+pub fn inner_from_outer(outer: &Quad, c1: (f64, f64), c2: (f64, f64)) -> Quad {
+    let uv = make_rect(c1, c2);
+    [uv_to_xy(outer, uv[0]), uv_to_xy(outer, uv[1]), uv_to_xy(outer, uv[2]), uv_to_xy(outer, uv[3])]
+}
+
+/// İç dörtgenin dış düzlemdeki konumu: (c1, c2) = sol üst ve sağ alt köşelerin (u,v)'si.
+pub fn plane_coords(outer: &Quad, inner: &Quad) -> Option<((f64, f64), (f64, f64))> {
+    let (c1, c2) = (xy_to_uv(outer, inner[0]), xy_to_uv(outer, inner[2]));
+    let ok = [c1.0, c1.1, c2.0, c2.1].iter().all(|v| v.is_finite()) && (c2.0 - c1.0).abs() > 1e-9 && (c2.1 - c1.1).abs() > 1e-9;
+    ok.then_some((c1, c2))
+}
+
+/// Aegisub biçimi: "x;y|x;y|x;y|x;y" (iki ondalık).
+pub fn format_plane(q: &Quad) -> String {
+    q.iter().map(|p| format!("{:.2};{:.2}", p.0, p.1)).collect::<Vec<_>>().join("|")
+}
+
+pub fn parse_plane(s: &str) -> Option<Quad> {
+    let pts: Vec<(f64, f64)> = s
+        .split('|')
+        .map(|f| {
+            let (x, y) = f.split_once(';')?;
+            Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+        })
+        .collect::<Option<_>>()?;
+    let q: Quad = pts.try_into().ok()?;
+    q.iter().all(|p| p.0.is_finite() && p.1.is_finite()).then_some(q)
+}
+
+/// Aegisub PERSP_ORGMODE_NOFAX: `\fax` = 0 olacak biçimde `\org` (olabildiğince dörtgen
+/// merkezine yakın). Dörtgen betik koordinatında, `dist` betik koordinatında kamera uzaklığı.
+/// Aegisub `InnerToText` hesabının birebir aktarımı.
+pub fn nofax_org(q: &Quad, dist: f64) -> (f64, f64) {
+    let sub = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0, a.1 - b.1);
+    let dot = |a: (f64, f64), b: (f64, f64)| a.0 * b.0 + a.1 * b.1;
+    let (q0, q1, q2, q3) = (q[0], q[1], q[2], q[3]);
+    let diag = sub(q2, q0);
+    let (s2, s3) = (sub(q1, q2), sub(q3, q2));
+    // [s2 s3]·(z1,z3) = -diag
+    let det = s2.0 * s3.1 - s3.0 * s2.1;
+    let (z1, z3) = ((-diag.0 * s3.1 + s3.0 * diag.1) / det, (s2.0 * -diag.1 + diag.0 * s2.1) / det);
+    let mid = quad_midpoint(q);
+    let (v1, v3) = (sub(q1, q0), sub(q3, q0));
+    let a = (1.0 - z1) * (1.0 - z3);
+    let b = (z1 * v1.0 + z3 * v3.0 - z1 * z3 * (v1.0 + v3.0), z1 * v1.1 + z3 * v3.1 - z1 * z3 * (v1.1 + v3.1));
+    let c = z1 * z3 * dot(v1, v3) + (z1 - 1.0) * (z3 - 1.0) * dist * dist;
+    let mut t = sub(q0, mid);
+    if a.abs() < 1e-12 {
+        let bb = dot(b, b);
+        if bb != 0.0 {
+            let k = (c - dot(t, b)) / bb;
+            t = (t.0 + b.0 * k, t.1 + b.1 * k);
+        }
+    } else {
+        let cc = (b.0 / (2.0 * a), b.1 / (2.0 * a));
+        let sqr = (dot(b, b) / (4.0 * a) - c) / a;
+        if sqr <= 0.0 {
+            // Aegisub burada \org'u çemberin merkezine koyar
+            return cc;
+        }
+        let r = sqr.sqrt();
+        let d = sub(t, cc);
+        let l = dot(d, d).sqrt();
+        t = if l == 0.0 { (cc.0 + r, cc.1) } else { (cc.0 + d.0 / l * r, cc.1 + d.1 / l * r) };
+    }
+    let o = sub(q0, t);
+    if o.0.is_finite() && o.1.is_finite() { o } else { mid }
+}
+
+/// Düzlem ızgarası: dörtgenin düzleminde `n`×`n` hücre, kenarlardan `ext` hücre taşan çizgiler
+/// (perspektifi göz kararı oturtmak için; Aegisub perspective grid). Her çizgi: (başlangıç, bitiş,
+/// merkeze uzaklığa göre 0–1 solukluk).
+pub fn grid_lines(q: &Quad, n: usize, ext: usize) -> Vec<((f64, f64), (f64, f64), f32)> {
+    let n = n.max(1) as f64;
+    let e = ext as f64;
+    let (lo, hi) = (-e / n, 1.0 + e / n);
+    let mut out = vec![];
+    let total = (n + 2.0 * e) as i64;
+    for k in 0..=total {
+        let t = lo + k as f64 / n;
+        let fade = 1.0 - ((t - 0.5).abs() - 0.5).max(0.0) / (e / n + 1e-9) * 0.85;
+        let fade = fade.clamp(0.1, 1.0) as f32;
+        // çizgileri parça parça izdüşür (ufuk çizgisinin ötesine geçmesin: w ≤ 0 olan noktalar atlanır)
+        for (a, b) in [((t, lo), (t, hi)), ((lo, t), (hi, t))] {
+            let m = square_to_quad(q);
+            let w = |p: (f64, f64)| m[6] * p.0 + m[7] * p.1 + m[8];
+            if w(a) > 1e-6 && w(b) > 1e-6 {
+                out.push((apply_h(&m, a), apply_h(&m, b), fade));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn homography_roundtrip_and_plane() {
+        let outer: Quad = [(100.0, 80.0), (900.0, 120.0), (860.0, 700.0), (140.0, 620.0)];
+        for uv in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let p = uv_to_xy(&outer, uv);
+            let k = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].iter().position(|x| *x == uv).unwrap();
+            assert!((p.0 - outer[k].0).abs() < 1e-9 && (p.1 - outer[k].1).abs() < 1e-9);
+        }
+        let back = xy_to_uv(&outer, uv_to_xy(&outer, (0.3, 0.7)));
+        assert!((back.0 - 0.3).abs() < 1e-9 && (back.1 - 0.7).abs() < 1e-9);
+        // iç ↔ dış: iç dörtgen dış düzlemde (0.25,0.25)-(0.75,0.75)
+        let (c1, c2) = ((0.25, 0.25), (0.75, 0.75));
+        let inner = inner_from_outer(&outer, c1, c2);
+        let o2 = outer_from_inner(&inner, c1, c2);
+        for i in 0..4 {
+            assert!((o2[i].0 - outer[i].0).abs() < 1e-6 && (o2[i].1 - outer[i].1).abs() < 1e-6, "{o2:?}");
+        }
+        let (d1, d2) = plane_coords(&outer, &inner).unwrap();
+        assert!((d1.0 - 0.25).abs() < 1e-9 && (d2.1 - 0.75).abs() < 1e-9);
+        // Aegisub kayıt biçimi
+        let s = format_plane(&outer);
+        assert_eq!(s, "100.00;80.00|900.00;120.00|860.00;700.00|140.00;620.00");
+        assert_eq!(parse_plane(&s), Some(outer));
+        assert_eq!(parse_plane("1;2|3;4|5;6"), None);
+        assert!(is_convex(&outer));
+        assert!(!is_convex(&[(0.0, 0.0), (10.0, 0.0), (0.0, 10.0), (10.0, 10.0)]));
+        // eksene hizalı karede orta nokta
+        assert_eq!(quad_midpoint(&make_rect((0.0, 0.0), (10.0, 20.0))), (5.0, 10.0));
+    }
+
+    #[test]
+    fn nofax_org_gives_zero_fax() {
+        let dist = dist_for(720.0, 720.0);
+        let q: Quad = [(400.0, 200.0), (820.0, 240.0), (800.0, 420.0), (430.0, 380.0)];
+        let (w, h) = (300.0, 60.0);
+        let org = nofax_org(&q, dist);
+        let (p, _, err) = fit_org(&q, w, h, dist, org).unwrap();
+        assert!(err < 0.5, "hata {err}");
+        assert!(p.fax.abs() < 0.01, "fax {} org {:?}", p.fax, org);
+        // merkezli kipte genelde fax ≠ 0 (karşılaştırma: kip gerçekten fark yaratıyor)
+        let (pc, _, _) = fit(&q, w, h, dist).unwrap();
+        assert!(pc.fax.abs() > 0.01, "merkez fax {}", pc.fax);
+    }
+
+    #[test]
+    fn grid_lines_stay_in_front_of_camera() {
+        let q: Quad = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let g = grid_lines(&q, 4, 2);
+        assert_eq!(g.len(), 2 * 9);
+        assert!(g.iter().all(|l| l.2 > 0.0 && l.2 <= 1.0));
+        // orta çizgiler tam parlak, en dıştakiler soluk
+        assert!(g.iter().any(|l| (l.0 .0 - 50.0).abs() < 1e-9 && l.2 == 1.0));
+    }
 
     #[test]
     fn apply_keeps_move() {

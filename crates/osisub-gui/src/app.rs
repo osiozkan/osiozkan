@@ -450,6 +450,10 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("split_breaks_keep", "Satır sonlarından böl (aynı zaman)"),
     ("split_karaoke", "Karaoke hecelerine böl (her hece bir satır)"),
     ("tool_persp", "Video aracı: perspektif (4 köşe)"),
+    ("persp_plane", "Perspektif: dış düzlem aç/kapa"),
+    ("persp_lock", "Perspektif: dış düzlemi kilitle"),
+    ("persp_grid", "Perspektif: düzlem ızgarası"),
+    ("persp_orgmode", "Perspektif: \\org kipini değiştir"),
     ("tool_draw", "Video aracı: çizim (\\p)"),
     ("split_after", "Seçili satırları kareden sonra böl"),
     ("split_before", "Seçili satırları kareden önce böl"),
@@ -951,6 +955,7 @@ impl App {
             Some("rotate") => app.media.tool = crate::media_ui::VideoTool::Rotate,
             Some("rotatexy") => app.media.tool = crate::media_ui::VideoTool::RotateXY,
             Some("persp") => app.media.tool = crate::media_ui::VideoTool::Perspective,
+            Some("persp-plane") => { app.media.tool = crate::media_ui::VideoTool::Perspective; app.media.persp_outer = true; app.media.persp_grid = true; }
             Some("draw") => app.media.tool = crate::media_ui::VideoTool::Drawing,
             Some("scale") => app.media.tool = crate::media_ui::VideoTool::Scale,
             Some("spectrum") => app.media.spectrum = true,
@@ -2090,6 +2095,10 @@ impl App {
             "tool_rotate" => self.media.tool = T::Rotate,
             "tool_rotatexy" => self.media.tool = T::RotateXY,
             "tool_persp" => self.media.tool = T::Perspective,
+            "persp_plane" => self.media.persp_outer = !self.media.persp_outer,
+            "persp_lock" => self.media.persp_lock_outer = !self.media.persp_lock_outer,
+            "persp_grid" => self.media.persp_grid = !self.media.persp_grid,
+            "persp_orgmode" => self.media.persp_org_mode = (self.media.persp_org_mode + 1) % 3,
             "tool_draw" => self.media.tool = T::Drawing,
             "tool_scale" => self.media.tool = T::Scale,
             "tool_shear" => self.media.tool = T::Shear,
@@ -2754,7 +2763,14 @@ impl App {
                     for (t, l) in [(T::None, "Yok"), (T::Pos, "Konum (\\pos sürükle)"), (T::Move, "Hareket (\\move başlangıç/bitiş; sağ tık = \\pos)"), (T::Clip, "Kırpma (\\clip dikdörtgen; sağ tık = kaldır)"), (T::VClip, "Vektör kırpma (\\clip çizim: tıkla = nokta, sürükle, sağ tık = sil)"), (T::Rotate, "Döndürme (\\frz; Shift = 15°)"), (T::RotateXY, "3B döndürme (\\frx/\\fry)"), (T::Scale, "Ölçek (\\fscx/\\fscy)"), (T::Shear, "Eğme (\\fax/\\fay)"), (T::Perspective, "Perspektif (4 köşeyi sürükle)"), (T::Drawing, "Çizim (\\p noktaları)")] {
                         if ui.radio_value(&mut self.media.tool, t, l).clicked() { ui.close(); }
                     }
-                    ui.checkbox(&mut self.media.persp_keep_org, tr("Perspektif: \\org'u koru")).on_hover_text(tr("Satırda \\org varsa yerinde kalır, yalnız dönüş/ölçek oturtulur (izlenen tabelalarda; Aegisub: Keep \\org)"));
+                    ui.separator();
+                    ui.label(tr("Perspektif aracı"));
+                    ui.radio_value(&mut self.media.persp_org_mode, 0, tr("\\org: dörtgenin ortası"));
+                    ui.radio_value(&mut self.media.persp_org_mode, 1, tr("\\org: \\fax olmadan")).on_hover_text(tr("\\org, eğme (\\fax) gerekmeyecek yere konur — temiz etiketler (Aegisub: No \\fax)"));
+                    ui.radio_value(&mut self.media.persp_org_mode, 2, tr("\\org: satırdakini koru")).on_hover_text(tr("Satırda \\org varsa yerinde kalır, yalnız dönüş/ölçek oturtulur (izlenen tabelalarda; Aegisub: Keep \\org)"));
+                    ui.checkbox(&mut self.media.persp_outer, tr("Dış düzlem")).on_hover_text(tr("Tabelanın/cephenin tamamını dış dörtgenle işaretleyin; satır o düzlemde kayar. Düzlem satıra kaydedilir (Aegisub ambient plane)"));
+                    ui.add_enabled_ui(self.media.persp_outer, |ui| { ui.checkbox(&mut self.media.persp_lock_outer, tr("Dış düzlemi kilitle")).on_hover_text(tr("İç köşeler serbest; dış köşeleri sürüklemek satırı oynatmadan düzlemi değiştirir")); });
+                    ui.checkbox(&mut self.media.persp_grid, tr("Düzlem ızgarası"));
                 });
                 if ui.add_enabled(self.media.is_open(), egui::Button::new(tr("Satırı oynat / durdur")).shortcut_text("F5")).clicked() { self.media.toggle_play(&self.doc, ui.ctx()); ui.close(); }
                 if ui.add_enabled(self.media.is_open(), egui::Button::new(tr("Playhead'den oynat / durdur")).shortcut_text("Shift+F5")).clicked() { self.media.toggle_play_from_playhead(&self.doc, ui.ctx()); ui.close(); }
