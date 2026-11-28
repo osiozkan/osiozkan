@@ -715,21 +715,52 @@ fn match_all(lua: &Lua, re: &Regex, s: &str, start: usize) -> Result<Table> {
     Ok(out)
 }
 
+/// Aegisub (boost::regex Perl biçimi) değiştirme dizesini regex crate sözdizimine çevirir:
+/// `$1` `${1}` `\1` grup, `$&` tüm eşleşme, `$$` dolar; ters bölü kaçışları: `\n` `\t` `\r`…,
+/// başka her `\x` yalnızca `x` (yani Lua'daki "\\N" → `\N`, "\N" → `N`). Düz `$` kaçışlanır.
 fn convert_repl(r: &str) -> String {
-    // \1 -> ${1}; $1 zaten desteklenir; "$$" korunur.
     let mut out = String::new();
     let b: Vec<char> = r.chars().collect();
     let mut i = 0;
+    let lit = |out: &mut String, c: char| if c == '$' { out.push_str("$$") } else { out.push(c) };
     while i < b.len() {
-        if b[i] == '\\' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
-            out.push_str(&format!("${{{}}}", b[i + 1]));
-            i += 2;
-        } else if b[i] == '$' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
-            out.push_str(&format!("${{{}}}", b[i + 1]));
-            i += 2;
-        } else {
-            out.push(b[i]);
-            i += 1;
+        let c = b[i];
+        let next = b.get(i + 1).copied();
+        match (c, next) {
+            ('\\', Some(d)) if d.is_ascii_digit() => { out.push_str(&format!("${{{}}}", d)); i += 2; }
+            ('\\', Some(e)) => {
+                match e {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    'a' => out.push('\u{7}'),
+                    'f' => out.push('\u{c}'),
+                    'v' => out.push('\u{b}'),
+                    'e' => out.push('\u{1b}'),
+                    x => lit(&mut out, x),
+                }
+                i += 2;
+            }
+            ('$', Some('&')) => { out.push_str("${0}"); i += 2; }
+            ('$', Some('$')) => { out.push_str("$$"); i += 2; }
+            ('$', Some(d)) if d.is_ascii_digit() => {
+                let mut j = i + 1;
+                let mut n = String::new();
+                while j < b.len() && b[j].is_ascii_digit() && n.len() < 2 { n.push(b[j]); j += 1; }
+                out.push_str(&format!("${{{}}}", n));
+                i = j;
+            }
+            ('$', Some('{')) => {
+                match b[i + 2..].iter().position(|&x| x == '}') {
+                    Some(k) if b[i + 2..i + 2 + k].iter().all(|x| x.is_ascii_digit()) && k > 0 => {
+                        let n: String = b[i + 2..i + 2 + k].iter().collect();
+                        out.push_str(&format!("${{{}}}", n));
+                        i += 3 + k;
+                    }
+                    _ => { out.push_str("$$"); i += 1; }
+                }
+            }
+            _ => { lit(&mut out, c); i += 1; }
         }
     }
     out
@@ -796,8 +827,9 @@ local function add(o)
     local all, i = self:find(s) or {}, 0
     return function() i = i + 1; local m = all[i]; if m then return m.str, m.first, m.last end end
   end
+  -- Aegisub re.moon: gmatch İLK eşleşmenin gruplarını (0 = tümü, 1, 2…) {str, first, last} olarak gezer
   function o.gmatch(self, s, start)
-    local all, i = self:_match_all(s, start), 0
+    local all, i = self:match(s, start) or {}, 0
     return function() i = i + 1; return all[i] end
   end
   function o.split(self, s, skip_empty, max_split)

@@ -45,8 +45,9 @@ function all_checks(subs, sel, active)
   for p in re.gsplit("x y", " ") do acc[#acc + 1] = p end
   check(#acc == 2 and acc[2] == "y", "re.gsplit")
   acc = {}
-  for m in re.gmatch("a1b22", "(\\d+)") do acc[#acc + 1] = m[2].str end
-  check(#acc == 2 and acc[1] == "1" and acc[2] == "22", "re.gmatch")
+  -- Aegisub re.moon: yalnız ilk eşleşme; grup 0 ve grup 1 sırayla
+  for m in re.gmatch("a1b22", "(\\d+)") do acc[#acc + 1] = m.str end
+  check(#acc == 2 and acc[1] == "1" and acc[2] == "1", "re.gmatch")
   acc = {}
   for str, first, last in re.gfind("a1b22", "\\d+") do acc[#acc + 1] = str .. first .. last end
   check(acc[1] == "122" and acc[2] == "2245", "re.gfind")
@@ -193,6 +194,18 @@ function all_checks(subs, sel, active)
   check(dr.c == false and dr.t == "5" and dr.e == "t" and dr.d == "", "değer türleri")
   check(not pcall(subs.append, { text = "x" }), "sınıfsız satır hata")
   check(not pcall(subs.append, { class = "foo", raw = "raw" }), "bilinmeyen sınıf hata")
+  -- 2026-11-28 bağımsız Lua incelemesi
+  require "re"
+  check(type(_G.re) == "table" or type(re) == "table", "require 're' global")
+  check(re.sub("a b", " ", "\\\\N") == "a\\Nb", "re.sub \\\\N → \\N (boost Perl biçimi)")
+  check(re.sub("a b", " ", "\\N") == "aNb", "re.sub \\N → N")
+  check(re.sub("ab12", "\\d+", "<$&>") == "ab<12>", "re.sub $&")
+  check(re.sub("ab", "(a)(b)", "$2\\1$$") == "ba$", "re.sub $2 \\1 $$")
+  local gm = {}
+  for m in re.gmatch("x12y", "(\\d)(\\d)") do gm[#gm + 1] = m.str end
+  check(#gm == 3 and gm[1] == "12" and gm[2] == "1" and gm[3] == "2", "re.gmatch ilk eşleşmenin grupları")
+  check(table.unpack ~= nil and rawlen({1, 2}) == 2, "Lua 5.2 uyumluluğu (table.unpack, rawlen)")
+  check(#setmetatable({}, { __len = function() return 7 end }) == 7, "__len")
   aegisub.set_undo_point("uyumluluk")
   return { first }
 end

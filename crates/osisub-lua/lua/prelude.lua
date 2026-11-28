@@ -40,14 +40,22 @@ end
 -- 0 ölümcül, 1 hata, 2 uyarı, 3 ileti, 4 ayrıntı, 5 izleme. OSISUB_TRACE_LEVEL ile değiştirilir.
 __osisub_trace_level = tonumber(os.getenv("OSISUB_TRACE_LEVEL") or "") or 3
 function aegisub.log(...)
+  local n = select('#', ...)
   local args = { ... }
   local level = 0
-  if type(args[1]) == "number" then level = table.remove(args, 1) end
+  if type(args[1]) == "number" and n > 1 then
+    level = args[1]
+    table.remove(args, 1)
+    n = n - 1
+  end
   if level > __osisub_trace_level then return end
-  local msg = tostring(args[1] == nil and "" or args[1])
-  if #args > 1 then
-    local ok, r = pcall(string.format, unpack(args))
-    if ok then msg = r end
+  local msg
+  if n > 1 then
+    -- Aegisub: iki ve daha çok bağımsız değişkende string.format (nil'ler dahil; %s nil yazar)
+    for i = 2, n do if args[i] == nil then args[i] = "nil" end end
+    msg = string.format(tostring(args[1]), unpack(args, 2, n))
+  else
+    msg = tostring(args[1] == nil and "" or args[1])
   end
   N.log(level, msg)
 end
@@ -62,13 +70,18 @@ package.preload["aegisub.util"] = function()
   f()
   return env.util
 end
-package.preload["re"] = function() return aegisub.__re end
-package.preload["aegisub.re"] = package.preload["re"]
-package.preload["unicode"] = function() return aegisub.__unicode end
-package.preload["aegisub.unicode"] = package.preload["unicode"]
+-- Aegisub'ın include/re.lua, unicode.lua, lfs.lua, clipboard.lua kısa adları modülü global de yapar
+-- (`require "re"` sonrası `re.sub` çağıran eski betikler); "aegisub.*" adları yapmaz.
+local function global_module(name, get)
+  return function() local m = get(); G[name] = m; return m end
+end
+package.preload["re"] = global_module("re", function() return aegisub.__re end)
+package.preload["aegisub.re"] = function() return aegisub.__re end
+package.preload["unicode"] = global_module("unicode", function() return aegisub.__unicode end)
+package.preload["aegisub.unicode"] = function() return aegisub.__unicode end
 package.preload["aegisub.clipboard"] = function() return aegisub.__clipboard end
-package.preload["lfs"] = function() return aegisub.__lfs end
-package.preload["clipboard"] = package.preload["aegisub.clipboard"]
+package.preload["lfs"] = global_module("lfs", function() return aegisub.__lfs end)
+package.preload["clipboard"] = global_module("clipboard", function() return aegisub.__clipboard end)
 package.preload["utf8"] = function()
   local src, chunk = N.find_include("utf8.lua", "")
   local f = assert(loadstring(src, "@" .. chunk))
