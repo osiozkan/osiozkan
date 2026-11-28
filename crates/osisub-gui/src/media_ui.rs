@@ -148,6 +148,8 @@ pub struct Media {
     pub persp_dist: f64,
     /// Perspektif aracı \org kipi (Aegisub ORGMODE): 0 = dörtgen ortası, 1 = \fax olmadan, 2 = satırdakini koru
     pub persp_org_mode: u8,
+    /// Medya panelinde videonun en çok payı (çalışma düzeni; tipografide büyük, zamanlamada küçük)
+    pub video_frac: f32,
     /// Perspektif aracı: dış düzlem (Aegisub ambient plane), düzlemi kilitle, düzlem ızgarası
     pub persp_outer: bool,
     pub persp_lock_outer: bool,
@@ -238,6 +240,7 @@ impl Media {
             ar_override: None,
             persp_dist: osisub_core::perspective::DIST_PX,
             persp_org_mode: 0,
+            video_frac: 0.45,
             persp_outer: false,
             persp_lock_outer: false,
             persp_grid: false,
@@ -966,7 +969,7 @@ impl Media {
         ui.horizontal_top(|ui| {
             let h = ui.available_height();
             // Video
-            let vid_w = (h * 16.0 / 9.0).min(ui.available_width() * 0.45);
+            let vid_w = (h * 16.0 / 9.0).min(ui.available_width() * self.video_frac);
             self.video_ui(ui, doc, vid_w, h);
             // Dalga formu
             self.wave_ui(ui, doc);

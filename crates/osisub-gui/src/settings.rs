@@ -59,6 +59,8 @@ pub struct Settings {
     pub grid_tags: u8,
     /// Menünün altında sık işlemler araç çubuğu
     pub toolbar: bool,
+    /// Çalışma düzeni (Görünüm → Çalışma düzeni): 0 varsayılan, 1 çeviri, 2 zamanlama, 3 tipografi, 4 kalite kontrol
+    pub layout: u8,
     /// Elle yüklenen (otomatik yükleme klasörü dışındaki) betikler; açılışta yeniden yüklenir
     pub scripts: Vec<String>,
     /// Kurulu Aegisub'ın automation/autoload betiklerini de yükle
@@ -137,6 +139,7 @@ impl Default for Settings {
             ref_overlay: false,
             grid_tags: 0,
             toolbar: false,
+            layout: 0,
             scripts: vec![],
             aegisub_autoload: true,
             play_speed: 1.0,

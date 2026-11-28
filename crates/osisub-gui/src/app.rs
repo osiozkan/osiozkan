@@ -19,6 +19,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+/// Çalışma düzenleri (ad, açıklama) — sıra `Settings::layout` değeridir.
+const LAYOUTS: [(&str, &str); 5] = [
+    ("Varsayılan", "Dengeli düzen"),
+    ("Çeviri", "Geniş çeviri sekmesi ve düzenleyici; medya paneli küçük"),
+    ("Zamanlama", "Geniş dalga formu, küçük video"),
+    ("Tipografi", "Büyük video ve stiller sekmesi (tabela, konum, perspektif)"),
+    ("Kalite kontrol", "Geniş kalite sekmesi; sorunları gezerek düzeltin"),
+];
+
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Translate,
@@ -102,6 +111,8 @@ pub struct App {
     shot_done: Arc<AtomicBool>,
     media: Media,
     show_media: bool,
+    /// çalışma düzeni değişince panel kimlikleri yenilenir (egui varsayılan boyutları yeniden uygular)
+    layout_gen: u32,
     find_open: bool,
     find: search::Options,
     find_selection_only: bool,
@@ -450,6 +461,11 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("split_breaks_keep", "Satır sonlarından böl (aynı zaman)"),
     ("split_karaoke", "Karaoke hecelerine böl (her hece bir satır)"),
     ("tool_persp", "Video aracı: perspektif (4 köşe)"),
+    ("layout_default", "Çalışma düzeni: varsayılan"),
+    ("layout_translate", "Çalışma düzeni: çeviri"),
+    ("layout_timing", "Çalışma düzeni: zamanlama"),
+    ("layout_typeset", "Çalışma düzeni: tipografi"),
+    ("layout_qc", "Çalışma düzeni: kalite kontrol"),
     ("persp_plane", "Perspektif: dış düzlem aç/kapa"),
     ("persp_lock", "Perspektif: dış düzlemi kilitle"),
     ("persp_grid", "Perspektif: düzlem ızgarası"),
@@ -763,6 +779,7 @@ impl App {
             shot_done: Arc::new(AtomicBool::new(false)),
             media: Media::new(),
             show_media: false,
+            layout_gen: 0,
             find_open: false,
             find: search::Options::default(),
             find_selection_only: false,
@@ -954,6 +971,7 @@ impl App {
             Some("vclip") => app.media.tool = crate::media_ui::VideoTool::VClip,
             Some("rotate") => app.media.tool = crate::media_ui::VideoTool::Rotate,
             Some("rotatexy") => app.media.tool = crate::media_ui::VideoTool::RotateXY,
+            Some(w) if w.starts_with("layout:") => app.apply_layout(w[7..].parse().unwrap_or(0)),
             Some("persp") => app.media.tool = crate::media_ui::VideoTool::Perspective,
             Some("persp-plane") => { app.media.tool = crate::media_ui::VideoTool::Perspective; app.media.persp_outer = true; app.media.persp_grid = true; }
             Some("draw") => app.media.tool = crate::media_ui::VideoTool::Drawing,
@@ -972,6 +990,7 @@ impl App {
                 if let Ok(t) = osisub_media::mux::subtitle_tracks(&v) { app.tracks_win = Some((v, t)); }
             }
         }
+        app.media.video_frac = match app.settings.layout { 2 => 0.35, 3 => 0.7, _ => 0.45 };
         app.update_script_watch();
         app
     }
@@ -1083,6 +1102,33 @@ impl App {
             ui.label(RichText::new(tr("Belgeler: docs/KULLANIM.md · docs/LUA_UYUMLULUK.md · docs/ROADMAP.md")).weak());
         });
         self.about_open = open;
+    }
+
+    /// Çalışma düzeninin panel boyutları: (medya yüksekliği, düzenleyici yüksekliği, yan panel genişliği).
+    fn layout_sizes(&self) -> (f32, f32, f32) {
+        match self.settings.layout {
+            1 => (200.0, 240.0, 520.0), // çeviri: geniş çeviri sekmesi, büyük düzenleyici
+            2 => (360.0, 170.0, 340.0), // zamanlama: geniş dalga formu
+            3 => (470.0, 170.0, 380.0), // tipografi: büyük video
+            4 => (300.0, 170.0, 520.0), // kalite kontrol: geniş sorun listesi
+            _ => (280.0, 190.0, 380.0),
+        }
+    }
+
+    /// Çalışma düzenini uygular: panel boyutları, video payı, yan sekme ve medya paneli.
+    pub(crate) fn apply_layout(&mut self, l: u8) {
+        self.settings.layout = l;
+        self.settings.save();
+        self.layout_gen += 1;
+        self.media.video_frac = match l { 2 => 0.35, 3 => 0.7, _ => 0.45 };
+        match l {
+            1 => self.tab = Tab::Translate,
+            3 => { self.tab = Tab::Styles; self.show_media = true; }
+            4 => self.tab = Tab::Quality,
+            2 => self.show_media = true,
+            _ => {}
+        }
+        self.status = trf!("Çalışma düzeni: {}", tr(LAYOUTS[l as usize % LAYOUTS.len()].0));
     }
 
     fn load_glossary(&mut self, p: PathBuf) {
@@ -2104,6 +2150,11 @@ impl App {
             "tool_rotate" => self.media.tool = T::Rotate,
             "tool_rotatexy" => self.media.tool = T::RotateXY,
             "tool_persp" => self.media.tool = T::Perspective,
+            "layout_default" => self.apply_layout(0),
+            "layout_translate" => self.apply_layout(1),
+            "layout_timing" => self.apply_layout(2),
+            "layout_typeset" => self.apply_layout(3),
+            "layout_qc" => self.apply_layout(4),
             "persp_plane" => self.media.persp_outer = !self.media.persp_outer,
             "persp_lock" => self.media.persp_lock_outer = !self.media.persp_lock_outer,
             "persp_grid" => self.media.persp_grid = !self.media.persp_grid,
@@ -2608,6 +2659,11 @@ impl App {
                 if ui.add(egui::Button::new(tr("Uzaklaştır")).shortcut_text("Ctrl -")).clicked() { self.settings.zoom = (self.settings.zoom - 0.1).max(0.6); self.theme_dirty = true; }
                 if ui.button(tr("Yakınlaştırmayı sıfırla")).clicked() { self.settings.zoom = 1.0; self.theme_dirty = true; }
                 ui.separator();
+                ui.menu_button(tr("Çalışma düzeni"), |ui| {
+                    for (i, (n, h)) in LAYOUTS.iter().enumerate() {
+                        if ui.radio(self.settings.layout == i as u8, tr(n)).on_hover_text(tr(h)).clicked() { self.apply_layout(i as u8); ui.close(); }
+                    }
+                });
                 if ui.checkbox(&mut self.settings.toolbar, tr("Araç çubuğu")).on_hover_text(tr("Menünün altında sık işlemler (aç, kaydet, geri al, oynat, kalite…)")).changed() { self.settings.save(); }
                 ui.menu_button(tr("Izgarada etiketler"), |ui| {
                     for (v, l, h) in [(0u8, "Göster", "Etiket bloklarını olduğu gibi göster"), (1, "Sadeleştir", "Her etiket bloğu {…} olarak görünür (Aegisub varsayılanı)"), (2, "Gizle", "Yalnızca görünür metin")] {
@@ -3106,7 +3162,8 @@ impl App {
         });
         if self.show_media || self.media.is_open() {
             self.prepare_perspective_tool();
-            egui::Panel::top("media").resizable(true).default_size(280.0).show(ui, |ui| self.media.ui(ui, &mut self.doc));
+            let (mh, _, _) = self.layout_sizes();
+            egui::Panel::top(("media", self.layout_gen)).resizable(true).default_size(mh).show(ui, |ui| self.media.ui(ui, &mut self.doc));
             if self.media.detached && self.media.info.as_ref().map_or(false, |i| i.has_video) {
                 let ctx = ui.ctx().clone();
                 ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("osisub_video"), egui::ViewportBuilder::default().with_title("osisub — video").with_inner_size([960.0, 560.0]), |ui, _| {
@@ -3119,8 +3176,9 @@ impl App {
             }
         }
         if self.tap.is_some() && !self.media.is_playing() { self.finish_tap(); }
-        egui::Panel::bottom("editor").resizable(true).default_size(190.0).show(ui, |ui| self.editor(ui));
-        egui::Panel::right("side").resizable(true).default_size(380.0).show(ui, |ui| self.side(ui));
+        let (_, eh, sw) = self.layout_sizes();
+        egui::Panel::bottom(("editor", self.layout_gen)).resizable(true).default_size(eh).show(ui, |ui| self.editor(ui));
+        egui::Panel::right(("side", self.layout_gen)).resizable(true).default_size(sw).show(ui, |ui| self.side(ui));
         egui::CentralPanel::default_margins().show(ui, |ui| self.grid(ui));
 
         self.timing_window(&ctx);
