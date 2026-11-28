@@ -61,7 +61,7 @@ impl App {
                 ui.add_space(12.0);
                 ui.label(RichText::new(tr("Hızlı başla")).strong());
                 ui.horizontal_wrapped(|ui| {
-                    ui.add_space((ui.available_width() - 640.0).max(0.0) / 2.0);
+                    ui.add_space((ui.available_width() - 820.0).max(0.0) / 2.0);
                     if ui.button(tr("Ham videodan çeviriye başla…")).on_hover_text(tr("Video açılır; videoda altyazı izi varsa onu referans (çeviri kaynağı) yapmanız için izler penceresi, yoksa yakılı (hardsub) altyazıyı okuma penceresi açılır")).clicked() {
                         if let Some(v) = rfd::FileDialog::new().add_filter("Video", &["mkv", "mp4", "webm", "avi", "mov", "m2ts", "ts"]).pick_file() {
                             self.media.open(v.clone(), ui.ctx());
@@ -75,6 +75,7 @@ impl App {
                     if ui.button(tr("Çeviri metnini yerleştir…")).on_hover_text(tr("Düz metin çeviriyi zamanlanmış satırlara sırayla yerleştir")).clicked() { self.text_import = Some(super::windows::TextImportWin { speakers: true, ..Default::default() }); }
                     if ui.button(tr("Sesten altyazı (Whisper)…")).clicked() { self.whisper = Some(super::windows::WhisperWin::default()); }
                     if ui.button(tr("PGS / VobSub OCR…")).clicked() { self.ocr = Some(super::windows::OcrWin::default()); }
+                    if ui.button(tr("Önceki bölümden yeni…")).on_hover_text(tr("Dizinin önceki bölümünün stilleri, yazı tipleri ve başlık bilgileriyle boş yeni bölüm; OP/ED satırları isteğe bağlı")).clicked() { self.open_episode_win(); }
                 });
                 ui.add_space(12.0);
                 ui.label(RichText::new(tr("Çalışma düzeni")).strong());
