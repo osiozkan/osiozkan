@@ -108,3 +108,7 @@ Aegisub'ın `[Aegisub Project Garbage]` → `Automation Scripts:` alanı okunur 
 - `loadstring`/`load`/`dofile` ile derlenen kod betiğin globallerini görür.
 - `ipairs(subs)` sondan bir fazlasını okumaz (yanlış uyumluluk uyarısı kalktı); `lfs.chdir`, `lfs.touch`; olmayan klasörde `lfs.dir` hata verir; `util.color_from_style` geçersiz girdide `&H000000&`.
 - Betik ortamı globallerin kopyasıdır: `rawget(_G, "aegisub")`, `pairs(_G)` ve `setmetatable(_G, …)` (strict kipi) Aegisub'daki gibi çalışır.
+- (2. inceleme) `.moon` betiğinden girintili blok içeren `.moon` modülü `require` etmek artık çalışır (LuLPeg desen önbelleği her derlemede sıfırlanır); `require "karaskel"`, `"utils"`, `"cleantags"` gömülü include dosyalarını bulur; `aegisub.argcheck` (tür denetimsiz) var.
+- Yerel işlev hataları (`re.compile("(")`, geçersiz satır yazma…) `pcall`/`xpcall`/`coroutine.resume`'a Aegisub gibi düz dize olarak gelir (`"Hata: " .. err` çalışır).
+- Doğrulama işlevleri `subs`'u salt okunur görür (yazma hata → makro devre dışı, Aegisub gibi). Makro boş seçim `{}` dönerse etkin satır seçilir.
+- Bilinen farklar: birden çok `set_undo_point` tek geri alma adımında birleşir; `error({})` iletisi "<not a string>" yerine tablo adresidir; `ms_from_frame(-1)` 0 döner.
