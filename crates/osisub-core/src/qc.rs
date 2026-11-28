@@ -171,7 +171,8 @@ pub fn frame_issues(script: &Script, fr: &crate::vfr::Framerate, keyframes_ms: &
     let mut groups: std::collections::HashMap<(&str, i32), Vec<(i64, i64, usize)>> = std::collections::HashMap::new();
     for (i, e) in script.entries.iter().enumerate() {
         let Entry::Dialogue(d) = e else { continue };
-        if d.comment || d.effect.eq_ignore_ascii_case("fx") || d.duration() <= 0 {
+        // kare kare oturtulmuş tabela/karaoke satırları sahneye çekilmez (bozulurlar)
+        if d.comment || d.effect.eq_ignore_ascii_case("fx") || d.duration() <= 0 || is_typeset(d) || is_karaoke(d) {
             continue;
         }
         let (fs, fe) = (fr.frame_at_start(d.start_time), fr.frame_at_end(d.end_time) + 1);
@@ -212,7 +213,8 @@ pub fn snap_to_keyframes(script: &mut Script, fr: &crate::vfr::Framerate, keyfra
     };
     let mut n = 0;
     for d in script.dialogues_mut() {
-        if d.comment || d.effect.eq_ignore_ascii_case("fx") || d.duration() <= 0 {
+        // kare kare oturtulmuş tabela/karaoke satırları sahneye çekilmez (bozulurlar)
+        if d.comment || d.effect.eq_ignore_ascii_case("fx") || d.duration() <= 0 || is_typeset(d) || is_karaoke(d) {
             continue;
         }
         let (fs, fe) = (fr.frame_at_start(d.start_time), fr.frame_at_end(d.end_time) + 1);

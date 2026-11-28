@@ -86,7 +86,8 @@ pub fn recalc_durations(script: &mut Script, cps: f64, min_ms: i64, max_ms: i64,
     let mut by_style: std::collections::HashMap<String, Vec<(i64, usize)>> = std::collections::HashMap::new();
     for (i, e) in script.entries.iter().enumerate() {
         if let Entry::Dialogue(d) = e {
-            if !d.comment {
+            // yalnız düz diyaloglar sınır olur (aynı stildeki tabela/karaoke satırı diyaloğu kısıtlamasın)
+            if !d.comment && plain_dialogue(d) {
                 by_style.entry(d.style.clone()).or_default().push((d.start_time, i));
             }
         }
@@ -94,8 +95,11 @@ pub fn recalc_durations(script: &mut Script, cps: f64, min_ms: i64, max_ms: i64,
     let mut next_start: std::collections::HashMap<usize, i64> = std::collections::HashMap::new();
     for v in by_style.values_mut() {
         v.sort_unstable();
-        for w in v.windows(2) {
-            next_start.insert(w[0].1, w[1].0);
+        // aynı anda başlayan satırlar: sınır, kesin olarak SONRA başlayan ilk satırdır
+        for (k, &(st, i)) in v.iter().enumerate() {
+            if let Some(&(ns, _)) = v[k + 1..].iter().find(|(t, _)| *t > st) {
+                next_start.insert(i, ns);
+            }
         }
     }
     let mut n = 0;
@@ -128,6 +132,21 @@ pub fn recalc_durations(script: &mut Script, cps: f64, min_ms: i64, max_ms: i64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recalc_limits_with_same_start_and_ignores_signs() {
+        let mk = |a: i64, b: i64, t: &str| Dialogue { start_time: a, end_time: b, text: t.into(), ..Default::default() };
+        let long = "Bu satır oldukça uzun bir metin, okumak için zaman ister.";
+        // A ve B aynı anda başlar: A'nın sınırı C (2000)
+        let mut s = Script::from_dialogues(vec![mk(1000, 1100, long), mk(1000, 1100, "b"), mk(2000, 3000, "c")]);
+        recalc_durations(&mut s, 15.0, 500, 7000, 100, true, None);
+        let v: Vec<i64> = s.dialogues().map(|d| d.end_time).collect();
+        assert!(v[0] <= 1900, "{v:?}");
+        // aynı stildeki tabela satırı diyaloğu kısıtlamaz
+        let mut s = Script::from_dialogues(vec![mk(1000, 1500, long), mk(1600, 3000, "{\\pos(10,10)}TABELA")]);
+        recalc_durations(&mut s, 15.0, 500, 7000, 100, true, None);
+        assert!(s.dialogues().next().unwrap().end_time > 3000);
+    }
 
     fn s(lines: &[(i64, i64, &str)]) -> Script {
         Script::from_dialogues(lines.iter().map(|&(a, b, t)| Dialogue { start_time: a, end_time: b, text: t.into(), style: "Default".into(), ..Default::default() }).collect())

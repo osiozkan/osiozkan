@@ -141,8 +141,7 @@ impl Framerate {
         if ts.windows(2).all(|w| ((w[1] - w[0]) as f64 - mean).abs() <= 1.5) {
             return None;
         }
-        let last = (ts[ts.len() - 1] - ts[ts.len() - 2]).max(1);
-        Some(Framerate::Vfr { ts, tail_fps: 1000.0 / last as f64 })
+        Some(Framerate::Vfr { ts, tail_fps: 1000.0 / mean })
     }
 
     /// Anahtar kare zamanlarını (tam kare zamanı, ms) ASS-güvenli START zamanlarına çevirir;
@@ -177,7 +176,8 @@ impl Framerate {
             if ts.windows(2).any(|w| w[1] < w[0]) {
                 return Err("zaman damgaları artan sırada değil".into());
             }
-            let tail_fps = if ts.len() >= 2 && ts[ts.len() - 1] > ts[ts.len() - 2] { 1000.0 / (ts[ts.len() - 1] - ts[ts.len() - 2]) as f64 } else { 23.976 };
+            // dosya sonrası: Aegisub gibi tüm dosyanın ortalama hızı (son aralık tek başına yanıltır)
+            let tail_fps = if ts.len() >= 2 && ts[ts.len() - 1] > ts[0] { (ts.len() - 1) as f64 * 1000.0 / (ts[ts.len() - 1] - ts[0]) as f64 } else { 23.976 };
             return Ok(Framerate::Vfr { ts, tail_fps });
         }
         if head.starts_with("# timecode format v1") {
@@ -256,9 +256,9 @@ mod tests {
         assert_eq!(fr.frame_at(79), 1);
         assert_eq!(fr.frame_at(80), 2);
         assert_eq!(fr.frame_at(110), 3);
-        // sondan sonrası son aralıkla (20 ms) uzatılır
-        assert_eq!(fr.time_at(5), 140);
-        assert_eq!(fr.frame_at(145), 5);
+        // sondan sonrası Aegisub gibi dosyanın ortalama aralığıyla (120/4 = 30 ms) uzatılır
+        assert_eq!(fr.time_at(5), 150);
+        assert_eq!(fr.frame_at(155), 5);
         // sınırlar: 70 (80'in START'ı = 40+(80-40+1)/2), 90 (100'ün START'ı)
         assert_eq!(fr.time_at_start(2), 60);
         assert_eq!(fr.time_at_start(3), 90);

@@ -27,8 +27,11 @@ impl Default for PostOptions {
 }
 
 fn nearest_kf(kfs: &[i64], t: i64, before: i64, after: i64) -> Option<i64> {
-    // Aegisub: (kare > t && kare - t <= before) || (kare < t && t - kare <= after)
-    kfs.iter().copied().filter(|&k| k >= t - after && k <= t + before).min_by_key(|&k| (k - t).abs())
+    // Aegisub get_closest_kf: önce EN YAKIN anahtar kare, sonra pencere denetimi
+    // ((kare > t && kare - t <= before) || (kare < t && t - kare <= after)); pencere içindeki
+    // daha uzak kare seçilmez (yoksa satır gereksiz kısalır).
+    let k = kfs.iter().copied().min_by_key(|&k| (k - t).abs())?;
+    ((k > t && k - t <= before) || (k < t && t - k <= after)).then_some(k)
 }
 
 /// Seçili (veya tüm) satırlara lead-in/out, bitişik satır ve anahtar kare işlemlerini uygular.
@@ -46,21 +49,31 @@ pub fn post_process(script: &mut Script, o: &PostOptions) {
     let mut order = idxs.clone();
     order.sort_by_key(|&i| if let Entry::Dialogue(d) = &script.entries[i] { (d.start_time, d.end_time) } else { (0, 0) });
     let times = |sc: &Script, i: usize| match &sc.entries[i] { Entry::Dialogue(d) => (d.start_time, d.end_time), _ => (0, 0) };
-    // 1. lead in/out: komşu satıra taşmaz (zaten çakışan satırlarda o yön değişmez)
-    for (k, &i) in order.iter().enumerate() {
-        let prev_end = (k > 0).then(|| times(script, order[k - 1]).1);
-        let next_start = order.get(k + 1).map(|&j| times(script, j).0);
-        if let Entry::Dialogue(d) = &mut script.entries[i] {
-            if o.lead_in_ms > 0 {
-                let mut s = (d.start_time - o.lead_in_ms).max(0);
-                if let Some(pe) = prev_end { s = s.max(pe.min(d.start_time)); }
-                d.start_time = s;
+    // 1. lead in/out (Aegisub sırası: önce tüm lead-in'ler, sonra lead-out'lar). Satır, zaten
+    // çakışmadığı TÜM önceki satırların sonunu (lead-out'ta sonraki satırların başını) geçmez.
+    if o.lead_in_ms > 0 {
+        // önceki satırların özgün bitişleri: başlangıçtan önce/eşit bitenlerin en geç olanı sınırdır
+        let mut ends: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for &i in &order {
+            let (st, en) = times(script, i);
+            let mut s = (st - o.lead_in_ms).max(0);
+            if let Some((&pe, _)) = ends.range(..=st).next_back() {
+                s = s.max(pe);
             }
-            if o.lead_out_ms > 0 {
-                let mut e = d.end_time + o.lead_out_ms;
-                if let Some(ns) = next_start { e = e.min(ns.max(d.end_time)); }
-                d.end_time = e;
+            *ends.entry(en).or_insert(0) += 1;
+            if let Entry::Dialogue(d) = &mut script.entries[i] { d.start_time = s.min(st); }
+        }
+    }
+    if o.lead_out_ms > 0 {
+        let mut starts: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for &i in order.iter().rev() {
+            let (st, en) = times(script, i);
+            let mut e = en + o.lead_out_ms;
+            if let Some((&ns, _)) = starts.range(en..).next() {
+                e = e.min(ns);
             }
+            *starts.entry(st).or_insert(0) += 1;
+            if let Entry::Dialogue(d) = &mut script.entries[i] { d.end_time = e.max(en); }
         }
     }
     // 2. bitişik satırlar (başlangıca göre sıralı çiftler): eşik içindeki boşluk ya da küçük çakışma
@@ -314,6 +327,39 @@ pub fn snap_to_speech(script: &mut Script, segs: &[(i64, i64)], max_ms: i64, onl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tl(v: &[(i64, i64)]) -> Script {
+        Script::from_dialogues(v.iter().map(|&(a, b)| crate::ass::Dialogue { start_time: a, end_time: b, text: "x".into(), ..Default::default() }).collect())
+    }
+    fn got(s: &Script) -> Vec<(i64, i64)> {
+        s.dialogues().map(|d| (d.start_time, d.end_time)).collect()
+    }
+
+    #[test]
+    fn lead_in_out_like_aegisub() {
+        // lead-out lead-in'den sonra: boşluk önce lead-in'e (Aegisub 1130/1130)
+        let mut s = tl(&[(0, 1000), (1250, 2000)]);
+        post_process(&mut s, &PostOptions { adjacent_gap_ms: 0, ..Default::default() });
+        assert_eq!(got(&s), vec![(0, 1130), (1130, 2200)]);
+        // tüm önceki satırlar: uzun A ile çakışma yaratmaz
+        let mut s = tl(&[(0, 5000), (1000, 2000), (5050, 6000)]);
+        post_process(&mut s, &PostOptions { adjacent_gap_ms: 0, lead_out_ms: 0, ..Default::default() });
+        assert_eq!(got(&s)[2].0, 5000);
+        // zaten çakışan önceki satır yok sayılır: lead-in yine eklenir
+        let mut s = tl(&[(0, 1500), (1000, 2000)]);
+        post_process(&mut s, &PostOptions { adjacent_gap_ms: 0, lead_out_ms: 0, ..Default::default() });
+        assert_eq!(got(&s)[1].0, 880);
+    }
+
+    #[test]
+    fn keyframe_snap_uses_closest_keyframe() {
+        let mut s = tl(&[(10000, 12000)]);
+        post_process(&mut s, &PostOptions { lead_in_ms: 0, lead_out_ms: 0, adjacent_gap_ms: 0, keyframes: vec![9850, 10300], ..Default::default() });
+        assert_eq!(got(&s)[0].0, 10000);
+        let mut s = tl(&[(10000, 12000)]);
+        post_process(&mut s, &PostOptions { lead_in_ms: 0, lead_out_ms: 0, adjacent_gap_ms: 0, keyframes: vec![9950, 10300], ..Default::default() });
+        assert_eq!(got(&s)[0].0, 9950);
+    }
 
     #[test]
     fn post_process_skips_signs_unless_selected() {
