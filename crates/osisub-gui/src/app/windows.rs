@@ -2626,6 +2626,53 @@ impl App {
     }
 
     /// Dosyayı böl (core::filesplit): kesme zamanları / eşit parça, isteğe bağlı zaman sıfırlama.
+    pub(super) fn open_episode_win(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("ASS", &["ass", "ssa"]).pick_file() else { return };
+        match osisub_core::io::load(&p) {
+            Ok(prev) => {
+                // stil başına satır sayısı; OP/ED'ye benzeyenler önceden işaretli
+                let mut styles: Vec<(String, usize, bool)> = prev.styles().map(|st| (st.name.clone(), 0, osisub_core::episode::looks_like_song_style(&st.name))).collect();
+                for d in prev.dialogues() {
+                    if let Some(x) = styles.iter_mut().find(|x| x.0.eq_ignore_ascii_case(d.style.trim())) { x.1 += 1; }
+                }
+                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                self.episode_win = Some((prev, name, styles, true));
+            }
+            Err(e) => self.status = trf!("Hata: {}", e),
+        }
+    }
+
+    pub(super) fn episode_window(&mut self, ctx: &egui::Context) {
+        let Some((prev, name, styles, templates)) = self.episode_win.as_mut() else { return };
+        let mut open = true;
+        let mut go = false;
+        egui::Window::new(tr("Önceki bölümden yeni bölüm")).open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
+            ui.label(trf!("Kaynak: {}", name));
+            ui.label(RichText::new(tr("Başlık bilgileri, çözünürlük, stiller ve gömülü yazı tipleri alınır; diyaloglar, video/ses yolu ve yer imleri alınmaz.")).weak());
+            ui.add_space(4.0);
+            ui.label(tr("Satırları da alınacak stiller (OP/ED gibi her bölümde tekrar edenler):"));
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                for (st, n, keep) in styles.iter_mut() {
+                    ui.checkbox(keep, format!("{st}  ({n})"));
+                }
+            });
+            ui.checkbox(templates, tr("Karaoke şablon satırlarını koru (template/code yorumları)"));
+            let kept: usize = styles.iter().filter(|x| x.2).map(|x| x.1).sum();
+            ui.label(trf!("{} satır taşınacak", kept));
+            ui.label(RichText::new(tr("İpucu: şarkı satırlarını yeni bölümün sesine oturtmak için Dosya → OP/ED yerleştir.")).weak());
+            if ui.button(tr("Yeni bölümü oluştur")).clicked() { go = true; }
+        });
+        if go {
+            let o = osisub_core::episode::Options { keep_styles: styles.iter().filter(|x| x.2).map(|x| x.0.clone()).collect(), keep_templates: *templates };
+            let sc = osisub_core::episode::from_previous(prev, &o);
+            let desc = trf!("Yeni bölüm ({} tabanlı) — kaydetmeyi unutmayın", name);
+            self.episode_win = None;
+            self.request(super::Guarded::OpenScript(sc, desc));
+        } else if !open {
+            self.episode_win = None;
+        }
+    }
+
     pub(super) fn split_window(&mut self, ctx: &egui::Context) {
         let Some((cuts, n, rebase)) = self.split_win.as_mut() else { return };
         let mut open = true;

@@ -25,6 +25,7 @@ KULLANIM:
   osisub import-text <metin.txt> <zamanlama.ass> <çıktı> [--blocks] [--speakers]   çeviri metnini zamanlanmış satırlara sırayla yerleştir
   osisub ocr-fix <girdi> <çıktı> --aff <sözlük.aff> --dic <sözlük.dic>   OCR karışıklıklarını (rn/m, l/I, 0/O…) sözlükle düzelt
   osisub replace-rules <girdi> <kurallar.tsv> [çıktı]   çoklu değiştir kurallarını uygula (GUI'den dışa aktarılan TSV)
+  osisub new-episode <önceki.ass> -o <yeni.ass> [--keep OP,ED | --keep-songs] [--no-templates]   önceki bölümden boş yeni bölüm (stiller, yazı tipleri, başlık)
   osisub split <girdi> (<zaman,zaman…> | --parts N) [--rebase]   dosyayı parçalara böl (girdi_1.ass, girdi_2.ass…)
   osisub merge <ana.ass> <ek.ass>... -o <çıktı> [--offset ms] [--sort] [--no-comments]
                           diyalog + tabela + OP/ED birleştir (stil çakışması, çözünürlük, yazı tipleri)
@@ -311,6 +312,23 @@ fn real_main(mut args: Vec<String>) -> Result<(), String> {
                 match r { Ok(n) => eprintln!("kural {}: {n} satır", k + 1), Err(e) => eprintln!("kural {}: HATA {e}", k + 1) }
             }
             save(&s, &out)
+        }
+        "new-episode" => {
+            let out = opt(&mut args, "-o").ok_or("kullanım: new-episode <önceki.ass> -o <yeni.ass>")?;
+            let keep = opt(&mut args, "--keep");
+            let songs = flag(&mut args, "--keep-songs");
+            let no_tpl = flag(&mut args, "--no-templates");
+            let input = args.first().ok_or("kullanım: new-episode <önceki.ass> -o <yeni.ass>")?.clone();
+            let prev = load(&input)?;
+            let mut keep_styles: Vec<String> = keep.map(|k| k.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+            if songs {
+                keep_styles.extend(prev.styles().filter(|st| osisub_core::episode::looks_like_song_style(&st.name)).map(|st| st.name.clone()));
+            }
+            if Path::new(&out).exists() { return Err(format!("{out} zaten var (üzerine yazılmaz)")); }
+            let s = osisub_core::episode::from_previous(&prev, &osisub_core::episode::Options { keep_styles, keep_templates: !no_tpl });
+            osisub_core::io::save(&s, Path::new(&out))?;
+            println!("{}: {} stil, {} satır", out, s.styles().count(), s.dialogues().count());
+            Ok(())
         }
         "split" => {
             let parts_n = opt(&mut args, "--parts").map(|v| v.parse::<usize>().map_err(|_| "--parts sayı olmalı")).transpose()?;

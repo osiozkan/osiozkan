@@ -179,6 +179,8 @@ pub struct App {
     bookmark_edit: Option<(usize, String)>,
     /// Dosyayı böl penceresi: (kesme zamanları metni, eşit parça sayısı, zamanı sıfırla)
     split_win: Option<(String, usize, bool)>,
+    /// Önceki bölümden yeni bölüm: (önceki betik, dosya adı, stiller ve korunsun mu, şablon satırlarını koru)
+    episode_win: Option<(osisub_core::Script, String, Vec<(String, usize, bool)>, bool)>,
     bookmark_ids: (u64, std::collections::HashSet<u32>),
     export_open: bool,
     export_sel: Vec<usize>,
@@ -829,6 +831,7 @@ impl App {
             console_pending: false,
             bookmark_edit: None,
             split_win: None,
+            episode_win: None,
             bookmark_ids: (u64::MAX, Default::default()),
             export_open: false,
             export_sel: vec![],
@@ -971,6 +974,12 @@ impl App {
             Some("vclip") => app.media.tool = crate::media_ui::VideoTool::VClip,
             Some("rotate") => app.media.tool = crate::media_ui::VideoTool::Rotate,
             Some("rotatexy") => app.media.tool = crate::media_ui::VideoTool::RotateXY,
+            Some(w) if w.starts_with("episode:") => {
+                if let Ok(prev) = osisub_core::io::load(std::path::Path::new(&w[8..])) {
+                    let styles = prev.styles().map(|st| (st.name.clone(), prev.dialogues().filter(|d| d.style == st.name).count(), osisub_core::episode::looks_like_song_style(&st.name))).collect();
+                    app.episode_win = Some((prev, w[8..].to_string(), styles, true));
+                }
+            }
             Some(w) if w.starts_with("layout:") => app.apply_layout(w[7..].parse().unwrap_or(0)),
             Some("persp") => app.media.tool = crate::media_ui::VideoTool::Perspective,
             Some("persp-plane") => { app.media.tool = crate::media_ui::VideoTool::Perspective; app.media.persp_outer = true; app.media.persp_grid = true; }
@@ -2415,6 +2424,7 @@ impl App {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(tr("Dosya"), |ui| {
                 if ui.add(egui::Button::new(tr("Yeni")).shortcut_text("")).clicked() { ui.close(); self.request(Guarded::New); }
+                if ui.button(tr("Önceki bölümden yeni…")).on_hover_text(tr("Dizinin önceki bölümünün stilleri, yazı tipleri ve başlık bilgileriyle boş yeni bölüm; OP/ED satırları isteğe bağlı")).clicked() { ui.close(); self.open_episode_win(); }
                 if ui.add(egui::Button::new(tr("Aç…")).shortcut_text("Ctrl+O")).clicked() { ui.close(); self.request(Guarded::OpenDialog); }
                 ui.menu_button(tr("Kodlamayla aç"), |ui| {
                     for (label, name) in osisub_core::io::ENCODINGS {
@@ -3196,6 +3206,7 @@ impl App {
         self.slots_window(&ctx);
         self.mrep_window(&ctx);
         self.split_window(&ctx);
+        self.episode_window(&ctx);
         self.recovery_window(&ctx);
         self.guard_window(&ctx);
         self.help_windows(&ctx);

@@ -10,6 +10,7 @@ pub mod color;
 pub mod compare;
 pub mod csvimport;
 pub mod xlsx;
+pub mod episode;
 pub mod customtext;
 pub mod consistency;
 pub mod drawing;
