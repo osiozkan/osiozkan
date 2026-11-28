@@ -1088,7 +1088,16 @@ impl App {
     fn load_glossary(&mut self, p: PathBuf) {
         match std::fs::read(&p) {
             Ok(b) => {
-                self.glossary = osisub_core::glossary::parse(&osisub_core::ass::decode_bytes(&b));
+                // Excel tablosu: ilk iki sütun kaynak/hedef (ekip sözlükleri çoğunlukla tabloda tutulur)
+                let text = if osisub_core::io::ext_of(&p) == "xlsx" {
+                    match osisub_core::xlsx::read_rows(&b) {
+                        Ok(rows) => rows.iter().filter(|r| r.len() >= 2).map(|r| format!("{}\t{}", r[0].replace('\n', " "), r[1].replace('\n', " "))).collect::<Vec<_>>().join("\n"),
+                        Err(e) => { self.status = trf!("Terim sözlüğü okunamadı: {}", e); return; }
+                    }
+                } else {
+                    osisub_core::ass::decode_bytes(&b)
+                };
+                self.glossary = osisub_core::glossary::parse(&text);
                 self.settings.glossary_path = p.to_string_lossy().to_string();
                 self.status = trf!("Terim sözlüğü: {} terim", self.glossary.len());
             }
@@ -2802,7 +2811,7 @@ impl App {
                 if ui.add(egui::Button::new(tr("Bul / Değiştir…")).shortcut_text("Ctrl+F")).clicked() { self.find_open = true; self.find_focus = true; ui.close(); }
                 if ui.button(tr("Terim sözlüğü yükle…")).on_hover_text(tr("Her satır: kaynak = hedef")).clicked() {
                     ui.close();
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Metin/CSV", &["txt", "csv", "tsv"]).pick_file() { self.load_glossary(p); }
+                    if let Some(p) = rfd::FileDialog::new().add_filter("Metin/CSV/Excel", &["txt", "csv", "tsv", "xlsx"]).pick_file() { self.load_glossary(p); }
                 }
                 ui.menu_button(format!("Çeviri belleği ({} çift)", self.tm.len()), |ui| {
                     if ui.add_enabled(!self.ref_lines.is_empty(), egui::Button::new(tr("Bu belgeyi belleğe ekle"))).on_hover_text(tr("Referansla örtüşen her satır: referans metni → çeviri")).clicked() {
