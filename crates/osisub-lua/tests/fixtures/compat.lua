@@ -206,6 +206,19 @@ function all_checks(subs, sel, active)
   check(#gm == 3 and gm[1] == "12" and gm[2] == "1" and gm[3] == "2", "re.gmatch ilk eşleşmenin grupları")
   check(table.unpack ~= nil and rawlen({1, 2}) == 2, "Lua 5.2 uyumluluğu (table.unpack, rawlen)")
   check(#setmetatable({}, { __len = function() return 7 end }) == 7, "__len")
+  X_COMPAT = 5
+  check(loadstring("return X_COMPAT")() == 5, "loadstring betik globallerini görür")
+  check(util.color_from_style("junk") == "&H000000&", "color_from_style geçersiz")
+  check(type(lfs.chdir) == "function" and type(lfs.touch) == "function", "lfs.chdir/touch")
+  check(not pcall(lfs.dir, "/olmayan/klasor/osisub"), "lfs.dir olmayan klasör hata")
+  check(re.match("a\nb", "a.b") ~= nil, "re: . satır sonunu eşler (boost)")
+  check(re.find("x\ny", "^y") ~= nil, "re: ^ satır başı (boost)")
+  check(re.match("a+b", "\\Qa+b\\E") ~= nil, "re: \\Q…\\E")
+  local dbtn, dres = aegisub.dialog.display({ a = { class = "IntEdit", name = "n", value = "7" } })
+  check(dres.n == 7, "iletişim kutusu: adlı anahtar, büyük harfli sınıf, dize sayı")
+  local cnt = 0
+  for _ in ipairs(subs) do cnt = cnt + 1 end
+  check(cnt == #subs, "ipairs(subs)")
   aegisub.set_undo_point("uyumluluk")
   return { first }
 end

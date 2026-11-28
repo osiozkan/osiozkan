@@ -26,6 +26,24 @@ package.loaded["osisub"] = {
 function __new_script_env(script_dir)
   local env = setmetatable({}, { __index = G })
   env._G = env
+  -- Aegisub'da her betiğin kendi durumu var: loadstring/load ile derlenen kod betiğin
+  -- globallerini görür (ör. loadstring("return helper()")). Burada ortam vekil tablosu olduğu
+  -- için derlenen parçaya betik ortamı verilir.
+  env.loadstring = function(src, name)
+    local f, err = loadstring(src, name)
+    if f then setfenv(f, env) end
+    return f, err
+  end
+  env.load = function(chunk, name, mode, fenv)
+    local f, err = load(chunk, name, mode, fenv)
+    if f and fenv == nil then setfenv(f, env) end
+    return f, err
+  end
+  env.dofile = function(path)
+    local f = assert(loadfile(path))
+    setfenv(f, env)
+    return f()
+  end
   env.include = function(name)
     local src, chunk = N.find_include(name, script_dir)
     local f, err = loadstring(src, "@" .. chunk)
@@ -143,8 +161,10 @@ table.insert(package.loaders, 2, searcher)
 local real_ipairs = ipairs
 function ipairs(t)
   if type(t) == "userdata" then
+    -- #t ile sınırla: sondan bir fazlasını okumak Aegisub'da hata olan erişimdir (yanlış uyumluluk uyarısı verirdi)
     return function(_, i)
       i = i + 1
+      if i > #t then return nil end
       local v = t[i]
       if v ~= nil then return i, v end
     end, t, 0

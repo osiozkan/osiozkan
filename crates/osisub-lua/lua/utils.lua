@@ -63,7 +63,7 @@ end
 
 function util.color_from_style(s)
   local r, g, b = util.extract_color(s)
-  return util.ass_color(r, g, b)
+  return util.ass_color(r or 0, g or 0, b or 0)
 end
 
 function util.interpolate(t, a, b)

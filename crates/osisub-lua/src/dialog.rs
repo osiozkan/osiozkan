@@ -52,12 +52,18 @@ fn s(t: &Table, k: &str) -> String {
     }
 }
 
-fn n(t: &Table, k: &str) -> Option<f64> {
-    match t.get::<Value>(k) {
-        Ok(Value::Number(n)) => Some(n),
-        Ok(Value::Integer(n)) => Some(n as f64),
+/// Sayı ya da sayıya çevrilebilen dize (Aegisub `lua_isnumber`: "7", " 1.5 " de sayıdır).
+fn num_of(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => Some(*n),
+        Value::Integer(n) => Some(*n as f64),
+        Value::String(x) => x.to_str().ok().and_then(|x| { let x = x.trim(); x.parse::<f64>().ok().or_else(|| x.strip_prefix("0x").or_else(|| x.strip_prefix("0X")).and_then(|h| i64::from_str_radix(h, 16).ok()).map(|v| v as f64)) }),
         _ => None,
     }
+}
+
+fn n(t: &Table, k: &str) -> Option<f64> {
+    num_of(&t.get::<Value>(k).ok()?)
 }
 
 fn dv(v: Value) -> Option<DV> {
@@ -73,9 +79,23 @@ fn dv(v: Value) -> Option<DV> {
 impl DialogSpec {
     pub fn from_lua(dialog: &Table, buttons: Option<&Table>, ids: Option<&Table>) -> mlua::Result<DialogSpec> {
         let mut spec = DialogSpec::default();
-        for item in dialog.sequence_values::<Table>() {
-            let t = item?;
-            let class = s(&t, "class");
+        // Aegisub tüm anahtarları gezer (lua_next): {a={…}, b={…}} biçimli iletişim kutuları da
+        // olur. Önce dizi kısmı sırayla, sonra adlı anahtarlar (ad sırasıyla, kararlı düzen için).
+        let mut items: Vec<(Option<i64>, String, Table)> = vec![];
+        for pair in dialog.pairs::<Value, Value>() {
+            let (k, v) = pair?;
+            let Value::Table(t) = v else { continue };
+            match k {
+                Value::Integer(i) => items.push((Some(i), String::new(), t)),
+                Value::Number(f) => items.push((Some(f as i64), String::new(), t)),
+                Value::String(x) => items.push((None, x.to_str().map(|x| x.to_string()).unwrap_or_default(), t)),
+                _ => {}
+            }
+        }
+        items.sort_by(|a, b| (a.0.is_none(), a.0, &a.1).cmp(&(b.0.is_none(), b.0, &b.1)));
+        for (_, _, t) in items {
+            // sınıf adı harf duyarsız (Aegisub: boost::to_lower)
+            let class = s(&t, "class").to_lowercase();
             let mut c = Control {
                 class: class.clone(),
                 name: s(&t, "name"),
@@ -103,7 +123,7 @@ impl DialogSpec {
                 "edit" | "textbox" => c.value = Some(DV::Str(if has_text { c.text.clone() } else { s(&t, "value") })),
                 "intedit" | "floatedit" => {
                     let int = class == "intedit";
-                    let mut v = match raw_value { Value::Integer(x) => x as f64, Value::Number(x) => x, _ => 0.0 };
+                    let mut v = num_of(&raw_value).unwrap_or(0.0);
                     // min >= max: sınırsız
                     if let (Some(lo), Some(hi)) = (c.min, c.max) {
                         if lo >= hi { c.min = None; c.max = None; }

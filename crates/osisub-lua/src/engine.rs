@@ -445,7 +445,8 @@ impl Engine {
             MacroKind::Filter => {
                 let cfg = self.lua.create_table()?;
                 if let Some(c) = config {
-                    let d: Value = c.call((0,))?;
+                    // Aegisub: config(subs, eski_ayarlar) — betik stilleri listelemek için subs'u gezer
+                    let d: Value = c.call((subs.clone(), self.lua.create_table()?))?;
                     if let Value::Table(d) = d {
                         let spec = DialogSpec::from_lua(&d, None, None)?;
                         let r = self.inner.borrow_mut().host.dialog(&spec);

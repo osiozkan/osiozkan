@@ -34,7 +34,8 @@ pub fn show(ctx: &egui::Context, title: &str, st: &mut DialogState) -> Option<Di
                         "label" => {
                             ui.label(&c.label);
                         }
-                        "edit" => {
+                        // alpha: Aegisub'da düz metin kutusu (ör. "&H80&")
+                        "edit" | "alpha" => {
                             if let Some(DV::Str(s)) = st.values.get_mut(&name) {
                                 ui.add(TextEdit::singleline(s).desired_width(w).hint_text(&c.hint));
                             }
@@ -44,10 +45,10 @@ pub fn show(ctx: &egui::Context, title: &str, st: &mut DialogState) -> Option<Di
                                 ui.add(TextEdit::multiline(s).desired_width(w).desired_rows(c.height.max(2) as usize * 2));
                             }
                         }
-                        "intedit" | "floatedit" | "alpha" => {
+                        "intedit" | "floatedit" => {
                             if let Some(DV::Num(n)) = st.values.get_mut(&name) {
                                 let mut d = DragValue::new(n);
-                                if c.class == "intedit" || c.class == "alpha" {
+                                if c.class == "intedit" {
                                     d = d.fixed_decimals(0);
                                 }
                                 if let (Some(a), Some(b)) = (c.min, c.max) {

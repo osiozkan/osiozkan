@@ -95,3 +95,16 @@ Aegisub'ın `[Aegisub Project Garbage]` → `Automation Scripts:` alanı okunur 
 - `unicode.len/codepoint/chars/charwidth` bayt tabanlı (geçersiz UTF-8'de hata yok); `aegisub.log` yarım UTF-8'i yazar.
 - `aegisub.decode_path("?video/x")` video yokken yolu değiştirmeden döndürür; `aegisub.video_size()` video yokken tek `nil` döner.
 - **Uyumluluk uyarıları:** Aegisub'da hata verip osisub'da çalışan kullanımlar (`subs[0]`, `subs[#subs+5]` okuma/yazma, aralık dışı `subs.insert`/`subs.delete`, `subs.bilinmeyen`) günlüğe "Uyumluluk uyarısı" düşer (makro başına en çok 5). Burada geliştirdiğiniz betiğin Aegisub'da da çalışacağından emin olmak için Otomasyon günlüğüne bakın.
+
+## 2026-11-28 bağımsız inceleme düzeltmeleri
+- `require "re"` / `"unicode"` / `"lfs"` / `"clipboard"` Aegisub'ın include kısayolları gibi modülü global de yapar (`require "aegisub.re"` yapmaz).
+- `re.sub` değiştirme dizesi boost Perl biçimindedir: `$1` `${1}` `\1`, `$&`, `$$`; `\n` `\t` kaçışları, başka her `\x` → `x` (Lua'da `"\\\\N"` → `\N`).
+- `re.gmatch` Aegisub `re.moon` gibi yalnız İLK eşleşmenin gruplarını (0, 1, 2…) `{str, first, last}` olarak gezer.
+- Desenler boost varsayılanlarıyla: `.` satır sonunu da eşler, `^`/`$` satır başı/sonunda da eşleşir; `\Z`, `\Q…\E` desteklenir.
+- LuaJIT Aegisub gibi Lua 5.2 uyumluluğuyla derlenir (`table.unpack`, `table.pack`, `rawlen`, `__len`, `__pairs`, `__ipairs`).
+- Dışa aktarma süzgecinin yapılandırma işlevi `config(subs, eski_ayarlar)` ile çağrılır.
+- `aegisub.log("%s", nil)` → `nil` yazar (bağımsız değişkenler `select('#')` ile sayılır); biçim hatası Aegisub gibi hata verir.
+- İletişim kutusu: adlı anahtarlı tablolar (`{a={…}}`), dize sayılar (`value="7"`), büyük harfli sınıf adları (`"IntEdit"`), `alpha` denetimi (metin kutusu).
+- `loadstring`/`load`/`dofile` ile derlenen kod betiğin globallerini görür.
+- `ipairs(subs)` sondan bir fazlasını okumaz (yanlış uyumluluk uyarısı kalktı); `lfs.chdir`, `lfs.touch`; olmayan klasörde `lfs.dir` hata verir; `util.color_from_style` geçersiz girdide `&H000000&`.
+- Bilinen fark: `rawget(_G, "aegisub")` nil ve `pairs(_G)` standart kütüphaneleri listelemez (betik ortamı vekil tablodur); `setmetatable(_G, …)` ortam zincirini koparır.

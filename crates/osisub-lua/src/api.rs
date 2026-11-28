@@ -639,6 +639,22 @@ fn boost_pattern(pat: &str) -> String {
             match it.next() {
                 Some('h') => out.push_str("[\\t\\p{Zs}]"),
                 Some('H') => out.push_str("[^\\t\\p{Zs}]"),
+                // \Z: sonda ya da son satır sonundan önce (boost/Perl)
+                Some('Z') => out.push_str("(?=\\n?\\z)"),
+                // \Q…\E: düz metin
+                Some('Q') => {
+                    let mut lit = String::new();
+                    let mut rest = it.clone();
+                    loop {
+                        match rest.next() {
+                            Some('\\') if rest.clone().next() == Some('E') => { rest.next(); break; }
+                            Some(ch) => lit.push(ch),
+                            None => break,
+                        }
+                    }
+                    it = rest;
+                    out.push_str(&fancy_regex::escape(&lit));
+                }
                 Some(n) => { out.push('\\'); out.push(n); }
                 None => out.push('\\'),
             }
@@ -654,7 +670,8 @@ fn compile(pat: &str, icase: bool) -> Result<Regex> {
         return Err(mlua::Error::runtime("Regular expression must not be empty"));
     }
     // harf duyarsızlığı satır içi (?i): fancy-regex'te bakış ifadeli desende yapıcı bayrağı işlemiyor
-    let p = boost_pattern(pat);
+    // boost Perl sözdiziminin varsayılanları: `.` satır sonunu da eşler, ^/$ satır başı/sonunda da eşleşir
+    let p = format!("(?sm){}", boost_pattern(pat));
     let p = if icase { format!("(?i){p}") } else { p };
     RegexBuilder::new(&p).build().map_err(|e| mlua::Error::runtime(format!("re: geçersiz ifade: {}", e)))
 }
@@ -982,6 +999,12 @@ fn install_unicode(lua: &Lua, u: &Table) -> Result<()> {
 // ------------------------------------------------------------------ lfs
 
 fn install_lfs(lua: &Lua, l: &Table) -> Result<()> {
+    // lfs.chdir / lfs.touch (Aegisub aegisub/lfs.moon)
+    l.set("chdir", lua.create_function(|_, p: String| Ok(match std::env::set_current_dir(&p) { Ok(()) => (Value::Boolean(true), None), Err(e) => (Value::Nil, Some(e.to_string())) }))?)?;
+    l.set("touch", lua.create_function(|_, p: String| {
+        let r = std::fs::OpenOptions::new().create(true).append(true).open(&p).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+        Ok(match r { Ok(()) => (Value::Boolean(true), None), Err(e) => (Value::Nil, Some(e.to_string())) })
+    })?)?;
     l.set(
         "attributes",
         lua.create_function(|lua, (p, key): (String, Option<String>)| {
@@ -1001,9 +1024,9 @@ fn install_lfs(lua: &Lua, l: &Table) -> Result<()> {
         "dir",
         lua.create_function(|lua, p: String| {
             let mut names: Vec<String> = vec![".".into(), "..".into()];
-            if let Ok(rd) = std::fs::read_dir(&p) {
-                names.extend(rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()));
-            }
+            // olmayan klasör: lfs gibi hata (sessiz boş liste betikte gizli hata olurdu)
+            let rd = std::fs::read_dir(&p).map_err(|e| mlua::Error::runtime(format!("cannot open {}: {}", p, e)))?;
+            names.extend(rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()));
             let idx = Rc::new(RefCell::new(0usize));
             lua.create_function(move |_, ()| {
                 let mut i = idx.borrow_mut();
