@@ -112,4 +112,4 @@ Aegisub'ın `[Aegisub Project Garbage]` → `Automation Scripts:` alanı okunur 
 - (2. inceleme) `.moon` betiğinden girintili blok içeren `.moon` modülü `require` etmek artık çalışır (LuLPeg desen önbelleği her derlemede sıfırlanır); `require "karaskel"`, `"utils"`, `"cleantags"` gömülü include dosyalarını bulur; `aegisub.argcheck` (tür denetimsiz) var.
 - Yerel işlev hataları (`re.compile("(")`, geçersiz satır yazma…) `pcall`/`xpcall`/`coroutine.resume`'a Aegisub gibi düz dize olarak gelir (`"Hata: " .. err` çalışır).
 - Doğrulama işlevleri `subs`'u salt okunur görür (yazma hata → makro devre dışı, Aegisub gibi). Makro boş seçim `{}` dönerse etkin satır seçilir.
-- Her `aegisub.set_undo_point` Aegisub gibi ayrı geri alma adımıdır (makro başına en çok 30 ara adım). Bilinen farklar: `error({})` iletisi "<not a string>" yerine tablo adresidir; `ms_from_frame(-1)` 0 döner.
+- Her `aegisub.set_undo_point` Aegisub gibi ayrı geri alma adımıdır (makro başına en çok 30 ara adım). Bilinen farklar: `error({})` iletisi "<not a string>" yerine tablo adresidir. `ms_from_frame` negatif ve 0. karede Aegisub ile aynı değerleri verir.

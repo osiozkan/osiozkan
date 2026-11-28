@@ -465,7 +465,13 @@ pub(crate) fn install(lua: &Lua, inner: &InnerRc, script: &SharedScript) -> Resu
         let inn = inner.clone();
         aegisub.set(
             "ms_from_frame",
-            lua.create_function(move |_, fr: f64| Ok(inn.borrow().host.framerate().map(|f| f.time_at_start(fr as i64))))?,
+            // Aegisub TimeAtFrame(START): negatif karelerde de (0'a kıstırmadan) iki kare arası orta nokta
+            lua.create_function(move |_, fr: f64| Ok(inn.borrow().host.framerate().map(|f| {
+                let n = fr as i64;
+                // negatif kare: Aegisub C tamsayı bölmesi (sıfıra doğru kesme)
+                let at = |k: i64| if k < 0 { (k as f64 * 1000.0 / f.fps()).trunc() as i64 + f.time_at(0) } else { f.time_at(k) };
+                if n > 0 { f.time_at_start(n) } else { let (p, c) = (at(n - 1), at(n)); p + (c - p + 1) / 2 }
+            })))?,
         )?;
         let inn = inner.clone();
         aegisub.set(
