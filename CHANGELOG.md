@@ -1,5 +1,17 @@
 # Değişiklik günlüğü
 
+## 0.12.0 — 2026-11-28 (on ikinci gece)
+
+Bu gece üç bağımsız inceleme yapıldı (dosya açma/kaydetmede veri kaybı ve iki Lua uyumluluğu turu); bulunan hataların neredeyse hepsi düzeltildi. Aegisub'dan kalan son eksik (perspektif dış düzlemi) ve Subtitle Edit'ten kalan son eksik (Excel) tamamlandı.
+
+**Lua betikleri (Aegisub uyumu):** `require "re"` sonrası `re.sub(...)` kullanan eski betikler artık çalışıyor (modül global olur; `unicode`, `lfs`, `clipboard` de); `re.sub` değiştirme dizesi Aegisub gibi yorumlanıyor (`"\\N"` artık altyazıya fazladan `\` koymuyor, `$&` çalışıyor); `re.gmatch` Aegisub'daki gibi; LuaJIT Aegisub gibi Lua 5.2 uyumlu (`table.unpack`, `rawlen`, `__len`…); `aegisub.log("%s", nil)` artık iletiyi yutmuyor; iletişim kutularında adlı anahtarlar, `"7"` gibi dize sayılar, `"IntEdit"` gibi büyük harfli sınıflar ve `alpha` denetimi; dışa aktarma süzgecinin ayar penceresi `subs`'u alıyor; `loadstring` ile derlenen kod betiğin globallerini görüyor; `ipairs(subs)` yanlış uyumluluk uyarısı kalktı; `rawget(_G, …)`, `pairs(_G)`, strict kipi; `lfs.chdir/touch`; düzenli ifadelerde Aegisub (boost) varsayılanları.
+**Perspektif aracı — dış düzlem (Aegisub):** tabelanın/cephenin tamamını sarı köşelerle işaretleyin, satır o düzlemde kayar; *Dış düzlemi kilitle*, *Düzlem ızgarası*, *\org: \fax olmadan* kipi (temiz etiketler). Düzlem satıra Aegisub biçiminde kaydedilir.
+**Excel:** .xlsx açma ve kaydetme (tabloda çeviri yapan ekipler için; zaman biçimli hücreler, satır sonları, yorum sütunu), terim sözlüğü Excel'den; TSV kaydetme.
+**Çalışma düzenleri:** Görünüm → Çalışma düzeni (ya da başlangıç ekranı): *Çeviri*, *Zamanlama*, *Tipografi*, *Kalite kontrol* — paneller tek tıkla yerleşir.
+**Önceki bölümden yeni bölüm** (Dosya menüsü, CLI `new-episode`): stiller, yazı tipleri, başlık bilgileri ve isteğe bağlı OP/ED satırları alınır, diyaloglar boş başlar.
+**Karaoke:** hece sınırı sürüklerken anahtar karelere ve playhead'e yapışır (Shift tersine çevirir).
+**Veri kaybı düzeltmeleri:** Konuşan/Stil alanındaki virgül (ör. CSV'den gelen "Ali, Veli") kaydedince satırı bozuyordu; Lehçe/Çekçe eski kodlamalı dosyalar Türkçe sanılıp bozuk açılıyordu; .txt uzantılı ASS dosyası kaydedince düz metne iniyordu; .tsv kaydı ASS yazıyordu; CSV kaydında milisaniye, etiketler ve satır sonları kayboluyordu; SBV'de boş satırdan sonrası kayboluyordu; WebVTT `<v Ad>` konuşan etiketleri ekranda görünüyordu (artık Konuşan alanına geçer); SRT'deki `{gülüyor}` gibi süslü parantezli metin kaydedince siliniyordu.
+
 ## 0.11.0 — 2026-11-27 (on birinci gece)
 
 Bu gece Subtitle Edit ile özellik özellik karşılaştırma yapıldı (bağımsız denetim, 15 eksik); en yararlıları eklendi. Aegisub'dan kalan karaoke kipi de tamamlandı.
