@@ -30,6 +30,7 @@ Aegisub'da olmayan, osisub çekirdeğini betiklerden kullanmak için (betiğiniz
 |---|---|
 | `osisub.tags.clean(metin)` | Gereksiz etiketleri siler (`{\fs20\fs30}` → `{\fs30}`, tekrarlanan `\i1`…) |
 | `osisub.tags.lint(metin, süre_ms?)` | Etiket hataları: `{ {kind="error"\|"note", message=…}, … }` |
+| `osisub.qc(profil?)` | Geçerli altyazının kalite sorunları: `{ {line=Lua dizini, kind="overlap"\|"readingspeed"\|…, message=…}, … }`; profil: `netflix`, `netflix-kids`, `fansub`, `tv` (yoksa varsayılan kurallar) |
 | `osisub.tags.strip_notes(metin)`, `osisub.tags.visible(metin)` | Not bloklarını sil / görünür metin |
 | `osisub.text.upper/lower/title/sentence(metin, türkçe?)` | Harf dönüşümü (varsayılan Türkçe i/İ ı/I; etiketler, `\N` korunur) |
 | `osisub.text.balance(metin, en_çok?)`, `osisub.text.unbreak(metin)` | İki dengeli satıra kır / satır sonlarını kaldır |
